@@ -67,7 +67,7 @@ func (in input) own() []netip.Prefix {
 	seen := map[netip.Prefix]bool{}
 	if in.warmSpare.Enabled && in.warmSpare.UplinkMode == "virtual" {
 		for _, a := range []string{in.warmSpare.WAN1.IP, in.warmSpare.WAN2.IP} {
-			if p, ok := parsePrefix(a); ok && !seen[p] {
+			if p, ok := firewall.ParsePrefix(a); ok && !seen[p] {
 				seen[p] = true
 				out = append(out, p)
 			}
@@ -76,7 +76,7 @@ func (in input) own() []netip.Prefix {
 	for _, u := range in.uplinks {
 		for _, l := range u.Uplinks {
 			for _, a := range []string{l.PublicIP, l.IP} {
-				if p, ok := parsePrefix(a); ok && !seen[p] {
+				if p, ok := firewall.ParsePrefix(a); ok && !seen[p] {
 					seen[p] = true
 					out = append(out, p)
 				}
@@ -111,7 +111,7 @@ func allowed(r *firewall.Rule, list []string) {
 			break
 		}
 		text = append(text, a)
-		if p, ok := parsePrefix(a); ok {
+		if p, ok := firewall.ParsePrefix(a); ok {
 			r.Src = append(r.Src, p)
 		} else {
 			r.Unresolved = append(r.Unresolved, "src: "+a)
@@ -126,7 +126,7 @@ func allowed(r *firewall.Rule, list []string) {
 func portList(list []string) ([]firewall.PortRange, string, error) {
 	var out []firewall.PortRange
 	for _, s := range list {
-		p, err := ports(s)
+		p, err := firewall.ParsePorts(s)
 		if err != nil {
 			return nil, "", err
 		}
@@ -143,7 +143,7 @@ func portList(list []string) ([]firewall.PortRange, string, error) {
 
 // natRules turns port forwarding, 1:1 NAT and 1:many NAT into forward
 // rules: the internet reaches Public/PublicPorts, the host is Dst/DstPorts.
-func (in input) natRules(res resolver) []firewall.Rule {
+func (in input) natRules() []firewall.Rule {
 	var out []firewall.Rule
 	own := in.own()
 	pos := 0
@@ -156,7 +156,7 @@ func (in input) natRules(res resolver) []firewall.Rule {
 		out = append(out, r)
 	}
 	inside := func(r *firewall.Rule, ip string) {
-		if p, ok := parsePrefix(ip); ok {
+		if p, ok := firewall.ParsePrefix(ip); ok {
 			r.Dst = []netip.Prefix{p}
 		} else {
 			r.Unresolved = append(r.Unresolved, "dst: "+ip)
@@ -170,10 +170,10 @@ func (in input) natRules(res resolver) []firewall.Rule {
 		inside(&r, f.LanIP)
 		allowed(&r, f.AllowedIPs)
 		var err error
-		if r.PublicPorts, err = ports(f.PublicPort); err != nil {
+		if r.PublicPorts, err = firewall.ParsePorts(f.PublicPort); err != nil {
 			r.Unresolved = append(r.Unresolved, "dst: "+err.Error())
 		}
-		if r.DstPorts, err = ports(f.LocalPort); err != nil {
+		if r.DstPorts, err = firewall.ParsePorts(f.LocalPort); err != nil {
 			r.Unresolved = append(r.Unresolved, "dst: "+err.Error())
 		}
 		r.DstText = prefixText(own) + " → " + f.LanIP
@@ -184,7 +184,7 @@ func (in input) natRules(res resolver) []firewall.Rule {
 	for i, raw := range in.oneToOne.Rules {
 		var n oneToOneRule
 		_ = json.Unmarshal(raw, &n)
-		pub, _ := parsePrefix(n.PublicIP)
+		pub, _ := firewall.ParsePrefix(n.PublicIP)
 		for j, a := range n.AllowedInbound {
 			r := firewall.Rule{Ref: fmt.Sprintf("nat1-%d-%d", i+1, j+1), Protocol: protocol(a.Protocol), Comment: "1:1 NAT " + n.Name, Raw: raw}
 			if pub.IsValid() {
@@ -205,7 +205,7 @@ func (in input) natRules(res resolver) []firewall.Rule {
 	for i, raw := range in.oneToMany.Rules {
 		var n oneToManyRule
 		_ = json.Unmarshal(raw, &n)
-		pub, _ := parsePrefix(n.PublicIP)
+		pub, _ := firewall.ParsePrefix(n.PublicIP)
 		for j, pr := range n.PortRules {
 			r := firewall.Rule{Ref: fmt.Sprintf("natn-%d-%d", i+1, j+1), Protocol: protocol(pr.Protocol), Comment: "1:many NAT " + pr.Name, Raw: raw}
 			if pub.IsValid() {
@@ -214,10 +214,10 @@ func (in input) natRules(res resolver) []firewall.Rule {
 			inside(&r, pr.LocalIP)
 			allowed(&r, pr.AllowedIPs)
 			var err error
-			if r.PublicPorts, err = ports(pr.PublicPort); err != nil {
+			if r.PublicPorts, err = firewall.ParsePorts(pr.PublicPort); err != nil {
 				r.Unresolved = append(r.Unresolved, "dst: "+err.Error())
 			}
-			if r.DstPorts, err = ports(pr.LocalPort); err != nil {
+			if r.DstPorts, err = firewall.ParsePorts(pr.LocalPort); err != nil {
 				r.Unresolved = append(r.Unresolved, "dst: "+err.Error())
 			}
 			r.DstText = n.PublicIP + " → " + pr.LocalIP

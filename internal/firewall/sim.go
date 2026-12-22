@@ -206,13 +206,16 @@ func covers(e, r Rule) bool {
 	if len(e.Unresolved) > 0 || len(r.Unresolved) > 0 {
 		return false // unknown address sets: no claim
 	}
-	return coversNets(e.Src, r.Src) && coversNets(e.Dst, r.Dst) &&
-		coversPorts(e.SrcPorts, r.SrcPorts) && coversPorts(e.DstPorts, r.DstPorts)
+	// Forwards are told apart by the public end: two of them may lead to the
+	// same host and port inside.
+	return CoversNets(e.Src, r.Src) && CoversNets(e.Dst, r.Dst) &&
+		CoversPorts(e.SrcPorts, r.SrcPorts) && CoversPorts(e.DstPorts, r.DstPorts) &&
+		CoversNets(e.Public, r.Public) && CoversPorts(e.PublicPorts, r.PublicPorts)
 }
 
-// coversNets reports whether every prefix of r lies in one of e; empty
+// CoversNets reports whether every prefix of r lies in one of e; empty
 // means any.
-func coversNets(e, r []netip.Prefix) bool {
+func CoversNets(e, r []netip.Prefix) bool {
 	if len(e) == 0 {
 		return true
 	}
@@ -234,7 +237,9 @@ func coversNets(e, r []netip.Prefix) bool {
 	return true
 }
 
-func coversPorts(e, r []PortRange) bool {
+// CoversPorts reports whether every range of r lies in one of e; empty
+// means any.
+func CoversPorts(e, r []PortRange) bool {
 	if len(e) == 0 {
 		return true
 	}

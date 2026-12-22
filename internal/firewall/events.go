@@ -16,15 +16,15 @@ import (
 )
 
 // CH is the firewall service's access to ClickHouse: it owns fw_events
-// (filled by Vector) and, when configured, reads Akvorado's flows.
+// (filled by Vector) and, when configured, reads the flow table.
 type CH struct {
 	endpoint string
-	flows    string // Akvorado's flow table; "" = no NetFlow
+	flows    string // flow table; "" = no NetFlow
 	client   *http.Client
 }
 
 // NewCH connects to ClickHouse's HTTP interface at host:port. flows names
-// Akvorado's flow table in the same database; empty leaves NetFlow out.
+// the flow table (Akvorado's layout) in the same database; empty leaves NetFlow out.
 func NewCH(addr, flows string) *CH {
 	return &CH{endpoint: "http://" + addr + "/", flows: flows, client: &http.Client{Timeout: 60 * time.Second}}
 }

@@ -327,41 +327,28 @@ func (in RuleInput) rule() (Rule, error) {
 	if r.Dst, r.DstText, err = prefixes(in.Dst); err != nil {
 		return r, err
 	}
-	r.PortText = "any"
-	if p := strings.TrimSpace(in.DstPort); p != "" && !strings.EqualFold(p, "any") {
-		r.PortText = p
-		for _, t := range strings.Split(p, ",") {
-			a, b, isRange := strings.Cut(strings.TrimSpace(t), "-")
-			from, err1 := strconv.ParseUint(a, 10, 16)
-			to := from
-			var err2 error
-			if isRange {
-				to, err2 = strconv.ParseUint(b, 10, 16)
-			}
-			if err1 != nil || err2 != nil || to < from {
-				return r, fmt.Errorf("port %q", t)
-			}
-			r.DstPorts = append(r.DstPorts, PortRange{uint16(from), uint16(to)})
-		}
+	if r.DstPorts, err = ParsePorts(in.DstPort); err != nil {
+		return r, err
+	}
+	if r.PortText = "any"; r.DstPorts != nil {
+		r.PortText = strings.TrimSpace(in.DstPort)
 	}
 	return r, nil
 }
 
+// prefixes reads a comma-separated address field of a test rule.
 func prefixes(s string) ([]netip.Prefix, string, error) {
 	s = strings.TrimSpace(s)
-	if s == "" || strings.EqualFold(s, "any") {
+	if isAny(s) {
 		return nil, "any", nil
 	}
 	var out []netip.Prefix
 	for _, t := range strings.Split(s, ",") {
-		t = strings.TrimSpace(t)
-		if p, err := netip.ParsePrefix(t); err == nil {
-			out = append(out, p.Masked())
-		} else if a, err := netip.ParseAddr(t); err == nil {
-			out = append(out, netip.PrefixFrom(a, a.BitLen()))
-		} else {
-			return nil, "", fmt.Errorf("address %q: a prefix like 192.0.2.0/24 or an address", t)
+		p, ok := ParsePrefix(t)
+		if !ok {
+			return nil, "", fmt.Errorf("address %q: a prefix like 192.0.2.0/24 or an address", strings.TrimSpace(t))
 		}
+		out = append(out, p)
 	}
 	return out, s, nil
 }

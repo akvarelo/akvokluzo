@@ -3,32 +3,7 @@
 (() => {
   'use strict';
 
-  const $ = (id) => document.getElementById(id);
-  const esc = Kit.esc;
-  const ago = (t) => {
-    if (!t) return '';
-    const s = (Date.now() - new Date(t)) / 1000;
-    if (s < 90) return 'just now';
-    if (s < 5400) return `${Math.round(s / 60)} min ago`;
-    if (s < 129600) return `${Math.round(s / 3600)} h ago`;
-    return `${Math.round(s / 86400)} d ago`;
-  };
-
-  async function api(method, url, body) {
-    const res = await fetch(url, {
-      method,
-      headers: body === undefined ? {} : { 'Content-Type': 'application/json' },
-      body: body === undefined ? undefined : JSON.stringify(body),
-    });
-    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || res.statusText);
-    return res.status === 204 ? null : res.json();
-  }
-  function toast(msg) {
-    const t = $('toast');
-    t.textContent = msg; t.hidden = false;
-    clearTimeout(t._h); t._h = setTimeout(() => { t.hidden = true; }, 4000);
-  }
-  function showErr(id, err) { $(id).textContent = err ? err.message : ''; $(id).hidden = !err; }
+  const { $, esc, ago, api, toast, showErr } = Kit;
 
   let status = null;
 

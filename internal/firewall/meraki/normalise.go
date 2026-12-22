@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"net/netip"
 	"regexp"
-	"strconv"
 	"strings"
 
 	"github.com/akvarelo/akvokluzo/internal/firewall"
@@ -79,12 +78,12 @@ var (
 	vlanRE = regexp.MustCompile(`^VLAN\((\d+)\)\.(.+)$`)
 )
 
-// addrs resolves a srcCidr/destCidr value. any reports "Any"; unresolved
-// lists the words without addresses (FQDN objects, unknown ids).
-func (r resolver) addrs(s string) (out []netip.Prefix, text string, any bool, unresolved []string) {
+// addrs resolves a srcCidr/destCidr value. "any" is no address;
+// unresolved lists the words without addresses (FQDN objects, unknown ids).
+func (r resolver) addrs(s string) (out []netip.Prefix, text string, unresolved []string) {
 	s = strings.TrimSpace(s)
 	if s == "" || strings.EqualFold(s, "any") {
-		return nil, "any", true, nil
+		return nil, "any", nil
 	}
 	var names []string
 	for _, t := range strings.Split(s, ",") {
@@ -93,7 +92,7 @@ func (r resolver) addrs(s string) (out []netip.Prefix, text string, any bool, un
 			if m[1] == "OBJ" {
 				o, ok := r.objects[m[2]]
 				names = append(names, nameOr(o.Name, t))
-				if p, ok2 := parsePrefix(o.CIDR); ok && ok2 {
+				if p, ok2 := firewall.ParsePrefix(o.CIDR); ok && ok2 {
 					out = append(out, p)
 				} else {
 					unresolved = append(unresolved, nameOr(o.Name, t)+fqdnNote(o))
@@ -108,7 +107,7 @@ func (r resolver) addrs(s string) (out []netip.Prefix, text string, any bool, un
 			}
 			for _, id := range g.ObjectIDs {
 				o := r.objects[id]
-				if p, ok := parsePrefix(o.CIDR); ok {
+				if p, ok := firewall.ParsePrefix(o.CIDR); ok {
 					out = append(out, p)
 				} else {
 					unresolved = append(unresolved, nameOr(o.Name, "OBJ("+id+")")+fqdnNote(o))
@@ -119,7 +118,7 @@ func (r resolver) addrs(s string) (out []netip.Prefix, text string, any bool, un
 		if m := vlanRE.FindStringSubmatch(t); m != nil {
 			v, ok := r.vlans[m[1]]
 			names = append(names, "VLAN "+nameOr(v.Name, m[1]))
-			if p, ok2 := parsePrefix(v.Subnet); ok && ok2 && m[2] == "*" {
+			if p, ok2 := firewall.ParsePrefix(v.Subnet); ok && ok2 && m[2] == "*" {
 				out = append(out, p)
 			} else {
 				unresolved = append(unresolved, t)
@@ -127,13 +126,13 @@ func (r resolver) addrs(s string) (out []netip.Prefix, text string, any bool, un
 			continue
 		}
 		names = append(names, t)
-		if p, ok := parsePrefix(t); ok {
+		if p, ok := firewall.ParsePrefix(t); ok {
 			out = append(out, p)
 		} else {
 			unresolved = append(unresolved, t)
 		}
 	}
-	return out, strings.Join(names, ", "), false, unresolved
+	return out, strings.Join(names, ", "), unresolved
 }
 
 func nameOr(name, fallback string) string {
@@ -148,42 +147,6 @@ func fqdnNote(o object) string {
 		return " (" + o.FQDN + ")"
 	}
 	return ""
-}
-
-// parsePrefix accepts a CIDR or a single address.
-func parsePrefix(s string) (netip.Prefix, bool) {
-	s = strings.TrimSpace(s)
-	if p, err := netip.ParsePrefix(s); err == nil {
-		return p.Masked(), true
-	}
-	if a, err := netip.ParseAddr(s); err == nil {
-		return netip.PrefixFrom(a, a.BitLen()), true
-	}
-	return netip.Prefix{}, false
-}
-
-// ports parses "Any", "443", "1024-65535", "80,443".
-func ports(s string) ([]firewall.PortRange, error) {
-	s = strings.TrimSpace(s)
-	if s == "" || strings.EqualFold(s, "any") {
-		return nil, nil
-	}
-	var out []firewall.PortRange
-	for _, t := range strings.Split(s, ",") {
-		a, b, isRange := strings.Cut(strings.TrimSpace(t), "-")
-		from, err := strconv.ParseUint(strings.TrimSpace(a), 10, 16)
-		if err != nil {
-			return nil, fmt.Errorf("port %q", t)
-		}
-		to := from
-		if isRange {
-			if to, err = strconv.ParseUint(strings.TrimSpace(b), 10, 16); err != nil {
-				return nil, fmt.Errorf("port %q", t)
-			}
-		}
-		out = append(out, firewall.PortRange{From: uint16(from), To: uint16(to)})
-	}
-	return out, nil
 }
 
 func protocol(s string) string {
@@ -228,15 +191,15 @@ func (in input) normalise() firewall.RuleSet {
 				Action: strings.ToLower(m.Policy), Protocol: protocol(m.Protocol),
 				Comment: m.Comment, Logging: m.SyslogEnabled, Raw: raw,
 			}
-			r.Src, r.SrcText, _, r.Unresolved = res.addrs(m.SrcCidr)
+			r.Src, r.SrcText, r.Unresolved = res.addrs(m.SrcCidr)
 			var un []string
-			r.Dst, r.DstText, _, un = res.addrs(m.DestCidr)
+			r.Dst, r.DstText, un = res.addrs(m.DestCidr)
 			r.Unresolved = sides(r.Unresolved, un)
 			var err error
-			if r.SrcPorts, err = ports(m.SrcPort); err != nil {
+			if r.SrcPorts, err = firewall.ParsePorts(m.SrcPort); err != nil {
 				r.Unresolved = append(r.Unresolved, "src: "+err.Error())
 			}
-			if r.DstPorts, err = ports(m.DestPort); err != nil {
+			if r.DstPorts, err = firewall.ParsePorts(m.DestPort); err != nil {
 				r.Unresolved = append(r.Unresolved, "dst: "+err.Error())
 			}
 			r.PortText = portText(m.SrcPort, m.DestPort)
@@ -256,7 +219,7 @@ func (in input) normalise() firewall.RuleSet {
 	l3(firewall.Outbound, "out", in.l3.Rules, "allow")
 	l3(firewall.Inbound, "in", in.inbound.Rules, "deny")
 
-	rs.Rules = append(rs.Rules, in.natRules(res)...)
+	rs.Rules = append(rs.Rules, in.natRules()...)
 	rs.Rules = append(rs.Rules, in.serviceRules()...)
 	return rs
 }

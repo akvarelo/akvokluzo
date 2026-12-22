@@ -1,12 +1,20 @@
 # Akvokluzo
 
-Checks firewall rules against the traffic that really flows: the rules come
-from the vendor's API, the hits from the firewall's syslog (and optionally
-NetFlow). It shows which rules are hit, which never apply because an earlier
-rule covers them, and what would change when a rule is removed or added.
-Single Go binary, web UI included.
+Checks firewall rules against the traffic that really flows. Single Go
+binary, web UI included.
+
+- **Hits:** which rules are used, by what and when, from the firewall's syslog
+  and optionally NetFlow.
+- **Dead rules:** which rules never apply because an earlier rule covers them.
+- **What-if:** what would be blocked or allowed if a rule were removed or added.
+- **History:** every rule set that was synced, with its hits.
+
+It only reads: rules come from the vendor's API, nothing is changed on the
+firewall. Supported today: **Cisco Meraki MX**. Other vendors fit in through
+the plugin interface ([docs/design.md](docs/design.md)).
 
 > *Akvokluzo* is Esperanto for a water lock (sluice): it decides what passes.
+> Every line of code in this repository was written by Claude Code.
 
 Akvokluzo is one of three separate projects that work together but do not
 need each other:
@@ -17,29 +25,42 @@ need each other:
 | **Akvokluzo** (this one) | firewall rules checked against syslog, hits, what-if | ClickHouse; NetFlow optional |
 | [Appliance](https://github.com/akvarelo/appliance) | Flatcar VM with the flow collector, both tools, Caddy and Authelia | – |
 
-Firewalls: Cisco Meraki MX. Others can follow through the plugin interface
-([docs/design.md](docs/design.md)).
+## How it fits together
+
+```mermaid
+flowchart LR
+  F[Firewall] -->|syslog| V[Vector]
+  V --> C[(ClickHouse)]
+  N["flow collector<br>(optional)"] -.->|NetFlow| C
+  K[Akvokluzo] -->|SQL| C
+  K -->|"rules, read-only"| M[Vendor API]
+  B[Browser] -->|HTTP| K
+
+  style K stroke-width:2px
+```
 
 ## Quick start
+
+Needs a ClickHouse.
 
 ```bash
 nix develop
 go run ./cmd/akvokluzo -clickhouse localhost:8123      # http://localhost:8091
 ```
 
-Then in the UI: paste a read-only API key, pick the network, save. Point the
-firewall's syslog (Meraki: role *Flows*) at Vector, which runs with the
-configuration Akvokluzo writes:
+1. In the UI: paste a read-only API key, pick the network, save.
+2. Run Vector with the configuration Akvokluzo writes:
 
-```bash
-akvokluzo -print-vector-config -clickhouse clickhouse:8123 > vector.yaml
-vector --config vector.yaml --watch-config
-```
+   ```bash
+   akvokluzo -print-vector-config -clickhouse clickhouse:8123 > vector.yaml
+   vector --config vector.yaml --watch-config
+   ```
+3. Point the firewall's syslog at Vector (Meraki: role *Flows*).
 
 ## Running it
 
-One container, one port. Everything it stores (API key, rule history) is in
-one SQLite file; keep it on a volume.
+One container, one port. Everything it stores is in one SQLite file; keep
+it on a volume.
 
 ```yaml
 # docker compose, next to a ClickHouse
@@ -47,7 +68,7 @@ services:
   akvokluzo:
     image: akvokluzo:local          # nix build .#image, or podman build .
     command: [-db=/data/akvokluzo.db, -clickhouse=clickhouse:8123, -vector-config=/vector/vector.yaml]
-    ports: ["8091:8091"]
+    ports: ["127.0.0.1:8091:8091"]  # no login of its own, see below
     volumes: [akvokluzo-data:/data, syslog-config:/vector]
   syslog:
     image: docker.io/timberio/vector:0.46.1-alpine
@@ -62,9 +83,14 @@ volumes:
 In Kubernetes the same: a Deployment with a PersistentVolumeClaim for
 `/data`, Vector with the output of `-print-vector-config` as ConfigMap.
 
-Akvokluzo has no login of its own: put it behind a proxy that does
-authentication. The API key is stored in the database and never sent back
-to the browser.
+**Security**
+
+- Akvokluzo has **no login of its own**: put it behind a proxy that does
+  authentication.
+- The API key is stored **unencrypted** in the SQLite file and never sent back
+  to the browser. Use a read-only key and protect the file and its backups.
+
+## Flags
 
 | Flag | Default | Meaning |
 | --- | --- | --- |
@@ -76,9 +102,10 @@ to the browser.
 | `-vector-config` | – | write Vector's configuration to this file on start |
 | `-print-vector-config` | – | print Vector's configuration and exit |
 | `-names` | – | base URL of an Akvarelo instance for device names |
-| `-home` | – | URL of a launcher with all tools (on the appliance `/`); shown as an apps icon in the header |
+| `-home` | – | URL of a launcher with all tools (on the appliance `/`), shown as an apps icon in the header |
 | `-logout` | – | logout URL of the login proxy in front (on the appliance `/auth/logout`), shown as a button in the header |
 | `-web` | – | serve the frontend from disk (development) |
+| `-version` | – | print the version and exit |
 
 ## API
 
@@ -93,6 +120,8 @@ to the browser.
 | `GET /api/history` | stored rule versions |
 | `POST /api/whatif` | replay with skipped, added or changed rules |
 | `GET /api/exporters` | NetFlow exporters (with `-flows`) |
+| `GET /api/names` | device names from Akvarelo (with `-names`) |
+| `GET /api/health` | version, launcher and logout URL |
 
 ## Development
 
@@ -110,6 +139,22 @@ internal/firewall/meraki/   Meraki plugin: API, normalising, syslog patterns, Ve
 web/                        frontend, embedded into the binary
 ```
 
+`web/kit.css` and `web/kit.js` are copies of the look shared by the three
+projects; the source is `ui/` in the appliance repository.
+
+## Built on
+
+| Project | Role | Licence |
+| --- | --- | --- |
+| [ClickHouse](https://github.com/ClickHouse/ClickHouse) | stores syslog and flows (separate service) | Apache-2.0 |
+| [Vector](https://github.com/vectordotdev/vector) | receives and parses syslog (separate service) | MPL-2.0 |
+| [modernc.org/sqlite](https://gitlab.com/cznic/sqlite) | SQLite without cgo, for settings and rule history | BSD-3-Clause |
+| [distroless](https://github.com/GoogleContainerTools/distroless) | container base image | Apache-2.0 |
+| Go standard library | HTTP server and client, embedding | BSD-3-Clause |
+
+Cisco and Meraki are trademarks of Cisco Systems; this project is not
+affiliated with them.
+
 ## Licence
 
-MIT — see [LICENSE](LICENSE).
+MIT, see [LICENSE](LICENSE).

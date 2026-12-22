@@ -19,7 +19,10 @@ type Service struct {
 	status   Status
 	syncNow  chan struct{}
 	lastPoke time.Time
-	conns    map[string]cachedConns
+	// syncing is held for one sync, so the button and the loop take turns
+	syncing sync.Mutex
+	// conns caches flowConns by exporter and window
+	conns map[string]cachedConns
 }
 
 // Status is the state of the rule sync.
@@ -85,6 +88,8 @@ var errNotConfigured = errors.New("no firewall configured yet")
 
 // Sync fetches the rules once and stores them when they changed.
 func (s *Service) Sync(ctx context.Context) error {
+	s.syncing.Lock()
+	defer s.syncing.Unlock()
 	cfg, err := s.store.Config(ctx)
 	if err != nil {
 		return err
@@ -140,13 +145,13 @@ func (s *Service) Status() Status {
 }
 
 // flowConns returns the firewall's NetFlow connections of a window, cached
-// for a minute: the rules view and what-ifs ask for the same window often.
+// for connsTTL: the rules view and what-ifs ask for the same window often.
 func (s *Service) flowConns(ctx context.Context, exporter string, from, to time.Time, span time.Duration) ([]Conn, error) {
 	key := exporter + "|" + span.String()
 	s.mu.Lock()
 	c, ok := s.conns[key]
 	s.mu.Unlock()
-	if ok && time.Since(c.at) < time.Minute {
+	if ok && time.Since(c.at) < connsTTL {
 		return c.conns, nil
 	}
 	conns, err := s.ch.FlowConns(ctx, from, to, exporter, MaxConns)
@@ -154,10 +159,18 @@ func (s *Service) flowConns(ctx context.Context, exporter string, from, to time.
 		return nil, err
 	}
 	s.mu.Lock()
+	for k, c := range s.conns {
+		if time.Since(c.at) >= connsTTL {
+			delete(s.conns, k) // up to MaxConns entries each
+		}
+	}
 	s.conns[key] = cachedConns{at: time.Now(), conns: conns}
 	s.mu.Unlock()
 	return conns, nil
 }
+
+// connsTTL is how long the connections of a window are reused.
+const connsTTL = time.Minute
 
 // MaxConns caps the connections replayed per request; the busiest come
 // first, so the cap cuts the long tail.

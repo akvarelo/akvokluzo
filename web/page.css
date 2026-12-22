@@ -1,17 +1,15 @@
 /* Rules page; the shared look comes from kit.css */
-/* Firewall page */
 .inv details summary { cursor: pointer; color: var(--fg-muted); font-size: 13px; }
 .fw-rules td { font-size: 12.5px; }
 .fw-act { font-weight: 600; }
-.fw-allow { color: var(--ok, #16a34a); }
+.fw-allow { color: var(--ok); }
 .fw-deny .fw-act, .fw-act.fw-deny, .fw-deny-text { color: var(--danger); }
 .fw-skipped td { opacity: .45; text-decoration: line-through; }
 .fw-skipped td:first-child { opacity: 1; text-decoration: none; }
-.fw-warn { color: var(--warn, #d97706); }
-.inv h2 select, .inv h2 button { font-size: 13px; font-weight: normal; }
+.fw-warn { color: var(--warn); }
 .fw-row { cursor: pointer; }
-.fw-row:hover td, .fw-open td { background: var(--hover, rgba(127,127,127,.08)); }
-.fw-detail > td { padding: 10px 16px 16px; background: var(--hover, rgba(127,127,127,.05)); }
+.fw-row:hover td, .fw-open td { background: var(--hover); }
+.fw-detail > td { padding: 10px 16px 16px; background: var(--hover); }
 .fw-detail h4 { margin: 10px 0 4px; font-size: 12px; color: var(--fg-muted); font-weight: 600; }
 .fw-tops { display: flex; flex-wrap: wrap; gap: 24px; }
 .fw-tops > div { min-width: 220px; }

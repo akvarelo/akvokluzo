@@ -93,3 +93,32 @@ func TestBidirICMP(t *testing.T) {
 		t.Errorf("one way: %+v", d)
 	}
 }
+
+func TestShadowedForwards(t *testing.T) {
+	fwd := func(ref string, public uint16) Rule {
+		return Rule{Ref: ref, Kind: Forward, Action: "allow", Protocol: "tcp", Dst: pfx("10.0.0.5/32"),
+			DstPorts: []PortRange{{443, 443}}, PublicPorts: []PortRange{{public, public}}}
+	}
+	s := Shadowed([]Rule{fwd("fwd-1", 443), fwd("fwd-2", 8443), fwd("fwd-3", 443)})
+	if _, ok := s["fwd-2"]; ok {
+		t.Error("another public port to the same host is no duplicate")
+	}
+	if s["fwd-3"].By != "fwd-1" || !s["fwd-3"].Redundant {
+		t.Errorf("the same forward twice is redundant: %+v", s)
+	}
+}
+
+func TestParsePorts(t *testing.T) {
+	got, err := ParsePorts("80, 1024 - 2048")
+	if err != nil || len(got) != 2 || got[1] != (PortRange{1024, 2048}) {
+		t.Errorf("got %v, %v", got, err)
+	}
+	if got, err := ParsePorts("Any"); got != nil || err != nil {
+		t.Errorf("any: %v, %v", got, err)
+	}
+	for _, bad := range []string{"x", "70000", "20-10", "80,"} {
+		if _, err := ParsePorts(bad); err == nil {
+			t.Errorf("%q accepted", bad)
+		}
+	}
+}

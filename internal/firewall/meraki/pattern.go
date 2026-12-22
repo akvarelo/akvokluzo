@@ -42,7 +42,7 @@ func parsePattern(p string) (c cond, ok bool) {
 	if rest == "" || rest == "all" {
 		return c, true
 	}
-	var lo, hi map[string]uint16 = map[string]uint16{}, map[string]uint16{}
+	lo, hi := map[string]uint16{}, map[string]uint16{}
 	for _, atom := range leaves(rest) {
 		f := strings.Fields(atom)
 		switch {
@@ -51,7 +51,7 @@ func parsePattern(p string) (c cond, ok bool) {
 		case len(f) == 1:
 			c.protos = append(c.protos, f[0])
 		case len(f) == 2 && (f[0] == "src" || f[0] == "dst"):
-			pfx, ok := parsePrefix(f[1])
+			pfx, ok := firewall.ParsePrefix(f[1])
 			if !ok {
 				return c, false
 			}
@@ -269,10 +269,10 @@ func inboundFor(c cond, conn firewall.Conn, rules []firewall.Rule) string {
 		if r.Protocol != "any" && len(c.protos) > 0 && !slices.Contains(c.protos, r.Protocol) {
 			continue
 		}
-		if len(r.Public) > 0 && !allIn(dsts, r.Public) {
+		if !firewall.CoversNets(r.Public, dsts) {
 			continue
 		}
-		if len(r.PublicPorts) > 0 && (len(c.dports) == 0 || !portsIn(c.dports, r.PublicPorts)) {
+		if !firewall.CoversPorts(r.PublicPorts, c.dports) {
 			continue
 		}
 		if len(r.Src) > 0 && conn.Src.IsValid() && !containsAddr(r.Src, conn.Src) {
@@ -281,49 +281,6 @@ func inboundFor(c cond, conn firewall.Conn, rules []firewall.Rule) string {
 		return r.Ref
 	}
 	return ""
-}
-
-// allIn reports whether every prefix lies in one of list.
-func allIn(ps, list []netip.Prefix) bool {
-	for _, p := range ps {
-		ok := false
-		for _, l := range list {
-			if l.Bits() <= p.Bits() && l.Contains(p.Addr()) {
-				ok = true
-				break
-			}
-		}
-		if !ok {
-			return false
-		}
-	}
-	return len(ps) > 0
-}
-
-// portsIn reports whether every range lies in one of list.
-func portsIn(rs, list []firewall.PortRange) bool {
-	for _, r := range rs {
-		ok := false
-		for _, l := range list {
-			if r.From >= l.From && r.To <= l.To {
-				ok = true
-				break
-			}
-		}
-		if !ok {
-			return false
-		}
-	}
-	return true
-}
-
-func inRange(list []firewall.PortRange, p uint16) bool {
-	for _, r := range list {
-		if p >= r.From && p <= r.To {
-			return true
-		}
-	}
-	return false
 }
 
 func containsAddr(list []netip.Prefix, a netip.Addr) bool {

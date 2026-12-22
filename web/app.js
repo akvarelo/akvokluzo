@@ -2,40 +2,7 @@
 (() => {
   'use strict';
 
-  const $ = (id) => document.getElementById(id);
-  const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) =>
-    ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const num = (n) => (n ?? 0).toLocaleString('en-US');
-  const bytes = (n) => {
-    const u = ['B', 'kB', 'MB', 'GB', 'TB'];
-    let i = 0;
-    for (n = n || 0; n >= 1000 && i < u.length - 1; i++) n /= 1000;
-    return `${n.toFixed(i && n < 10 ? 1 : 0)} ${u[i]}`;
-  };
-  const ago = (t) => {
-    if (!t) return '';
-    const s = (Date.now() - new Date(t)) / 1000;
-    if (s < 90) return 'just now';
-    if (s < 5400) return `${Math.round(s / 60)} min ago`;
-    if (s < 129600) return `${Math.round(s / 3600)} h ago`;
-    return `${Math.round(s / 86400)} d ago`;
-  };
-
-  async function api(method, url, body) {
-    const res = await fetch(url, {
-      method,
-      headers: body === undefined ? {} : { 'Content-Type': 'application/json' },
-      body: body === undefined ? undefined : JSON.stringify(body),
-    });
-    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || res.statusText);
-    return res.status === 204 ? null : res.json();
-  }
-  function toast(msg) {
-    const t = $('toast');
-    t.textContent = msg; t.hidden = false;
-    clearTimeout(t._h); t._h = setTimeout(() => { t.hidden = true; }, 4000);
-  }
-  function showErr(id, err) { $(id).textContent = err ? err.message : ''; $(id).hidden = !err; }
+  const { $, esc, num, bytes, ago, api, toast, showErr } = Kit;
 
   let status = null;
   let data = null;          // last /api/rules answer
@@ -300,13 +267,7 @@
     }
   }
 
-  api('GET', 'api/status').then(async (s) => {
-    status = s;
-    renderState();
+  refresh().then(() => {
     $('main').hidden = false;
-    if (s.configured) {
-      await loadHistory().catch(() => {});
-      await loadRules();
-    }
   }).catch(() => { $('na').hidden = false; });
 })();

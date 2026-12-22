@@ -48,7 +48,7 @@ func (s *Store) Close() error { return s.db.Close() }
 type Config struct {
 	APIKey   string   `json:"api_key,omitempty"`
 	Firewall Firewall `json:"firewall"`
-	// Exporter is the NetFlow exporter name (Akvorado ExporterName) of the
+	// Exporter is the NetFlow exporter name (column ExporterName) of the
 	// firewall, for replaying its flows through the rules.
 	Exporter string `json:"exporter"`
 }
