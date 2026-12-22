@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Akvokluzo · Settings</title>
+  <link rel="stylesheet" href="kit.css">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 256 256'><g stroke='%237d8ea8' stroke-width='14' stroke-linecap='round'><path d='M50 128 H118'/><path d='M138 96 H206'/><path d='M138 160 H206'/></g><rect x='114' y='60' width='28' height='136' rx='8' fill='%23f87171'/><circle cx='64' cy='128' r='26' fill='%2360a5fa'/><circle cx='196' cy='96' r='20' fill='%2334d399'/><circle cx='196' cy='160' r='20' fill='%23fbbf24'/></svg>">
+  <link rel="stylesheet" href="page.css">
+  <script>
+    try { const t = JSON.parse(localStorage.getItem('akvokluzo:theme')); if (t) document.documentElement.dataset.theme = t; } catch (_) {}
+  </script>
+</head>
+<body class="inv set-page">
+  <header class="topbar" data-page="settings"></header>
+  <script src="kit.js"></script>
+  <script src="nav.js"></script>
+  <p class="inv-err" id="na" hidden style="margin: 24px var(--page-pad)">The server does not answer.</p>
+
+  <div class="settings" id="main" hidden>
+    <aside class="set-nav"></aside>
+    <main class="set-body">
+    <section id="firewall" class="set-section" data-group="Firewall" data-title="Connection" data-keywords="meraki api key dashboard network mx netflow exporter">
+      <h2>Firewall connection</h2>
+      <p id="fw-state" class="muted"></p>
+      <p class="muted">A read-only Meraki Dashboard API key. It is stored on this server only and never shown again.</p>
+      <form id="f-key" class="inv-form" autocomplete="off">
+        <label>API key<input type="password" id="key" autocomplete="off" placeholder="paste the key"></label>
+        <button type="submit">Load networks</button>
+      </form>
+      <form id="f-cfg" class="inv-form" autocomplete="off">
+        <label>Network<select id="fw-pick"></select></label>
+        <label id="exp-label">NetFlow exporter of the firewall<select id="exp-pick"><option value="">none</option></select></label>
+        <button type="submit" class="primary">Save</button>
+      </form>
+      <p class="inv-err" id="cfg-err" hidden></p>
+      <p class="muted" id="exp-hint">The NetFlow exporter is the firewall as it shows in the flows; with it the what-if
+        replays real traffic, not only log lines.</p>
+    </section>
+
+    <section id="syslog" class="set-section" data-group="Firewall" data-title="Syslog" data-keywords="log lines vector udp tcp 514 1514 receiver">
+      <h2>Syslog</h2>
+      <p class="muted">The firewall sends its flow log lines by syslog: on the appliance to UDP 514 (or UDP/TCP 1514).
+        Akvokluzo writes the parser for the firewall connected above, so nothing else needs setting here.</p>
+    </section>
+    </main>
+  </div>
+  <div id="toast" class="toast" hidden></div>
+<script src="settings.js"></script>
+</body>
+</html>

@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Akvokluzo · Firewall rules</title>
+  <link rel="stylesheet" href="kit.css">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 256 256'><g stroke='%237d8ea8' stroke-width='14' stroke-linecap='round'><path d='M50 128 H118'/><path d='M138 96 H206'/><path d='M138 160 H206'/></g><rect x='114' y='60' width='28' height='136' rx='8' fill='%23f87171'/><circle cx='64' cy='128' r='26' fill='%2360a5fa'/><circle cx='196' cy='96' r='20' fill='%2334d399'/><circle cx='196' cy='160' r='20' fill='%23fbbf24'/></svg>">
+  <link rel="stylesheet" href="page.css">
+  <script>
+    try { const t = JSON.parse(localStorage.getItem('akvokluzo:theme')); if (t) document.documentElement.dataset.theme = t; } catch (_) {}
+  </script>
+</head>
+<body class="inv">
+  <header class="topbar" data-page="rules"></header>
+  <script src="kit.js"></script>
+  <script src="nav.js"></script>
+  <p class="inv-err" id="na" hidden>The server does not answer.</p>
+
+  <main id="main" hidden>
+    <section>
+      <h2>Firewall <span class="muted" id="fw-state"></span></h2>
+      <p id="no-conn" hidden>Not connected to a firewall yet: <a href="settings.html#firewall">set up the connection</a>.</p>
+    </section>
+
+    <section id="rules-sec" hidden>
+      <h2>Rules
+        <select id="window"><option value="1h">1 hour</option><option value="24h" selected>24 hours</option><option value="7d">7 days</option><option value="30d">30 days</option></select>
+        <select id="version"></select>
+        <button type="button" id="sync">Sync now</button>
+      </h2>
+      <nav class="inv-tabs" id="kinds">
+        <a href="#" data-kind="outbound" class="on">Outbound</a>
+        <a href="#" data-kind="inbound">Inbound</a>
+        <a href="#" data-kind="forward">NAT &amp; forwarding</a>
+        <a href="#" data-kind="service">To the firewall</a>
+      </nav>
+      <p class="muted" id="rules-note"></p>
+      <table class="inv-table fw-rules">
+        <thead><tr><th title="Leave out in the what-if">Skip</th><th>#</th><th>Action</th><th>Protocol</th><th>Source</th><th>Destination</th><th>Ports</th><th>Comment</th>
+          <th class="num" title="Syslog lines tied to the rule">Log lines</th><th class="num col-flow" title="NetFlow connections the rule decides, replayed">NetFlow conns</th><th>Notes</th></tr></thead>
+        <tbody id="rules-body"></tbody>
+      </table>
+      <p class="inv-err" id="rules-err" hidden></p>
+
+      <div id="unmatched-sec" hidden>
+        <h2>Log lines without a rule</h2>
+        <p class="muted">Their rule text fits no synced rule: the rules changed since, or a rule the API does not show.</p>
+        <table class="inv-table">
+          <thead><tr><th>Direction</th><th>Action</th><th>Rule text</th><th class="num">Lines</th><th>Last</th></tr></thead>
+          <tbody id="unmatched-body"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section id="whatif-sec" hidden>
+      <h2>What if</h2>
+      <p class="muted">Replays the connections of the window through the outbound rules with the changes below.
+        Rules ticked under <em>Skip</em> are left out.</p>
+      <form id="f-wi" class="inv-form">
+        <label>Connections from<select id="wi-src"><option value="netflow" class="col-flow">NetFlow of the firewall</option><option value="logs">syslog lines</option></select></label>
+        <label>Default rule<select id="wi-def"><option value="">as it is</option><option value="allow">allow</option><option value="deny">deny</option></select></label>
+        <button type="button" id="wi-add">Add test rule</button>
+        <button type="submit" class="primary">Run</button>
+      </form>
+      <table class="inv-table" id="wi-tests" hidden>
+        <thead><tr><th title="Inserted before this rule; empty: before the default rule">Before #</th><th>Action</th><th>Protocol</th><th>Source</th><th>Destination</th><th>Port</th><th></th></tr></thead>
+        <tbody id="wi-tests-body"></tbody>
+      </table>
+      <p class="inv-err" id="wi-err" hidden></p>
+      <p id="wi-sum"></p>
+      <table class="inv-table" id="wi-table" hidden>
+        <thead><tr><th>Client</th><th>Server</th><th>Protocol</th><th class="num">Port</th><th class="num">Flows</th><th class="num">Bytes</th><th>Now</th><th>Then</th></tr></thead>
+        <tbody id="wi-body"></tbody>
+      </table>
+    </section>
+  </main>
+  <div id="toast" class="toast" hidden></div>
+<script src="app.js"></script>
+</body>
+</html>
