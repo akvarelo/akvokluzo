@@ -39,6 +39,33 @@ flowchart LR
   style K stroke-width:2px
 ```
 
+## Network connections
+
+```mermaid
+flowchart LR
+  F[Firewall] -->|"syslog<br>514, 1514"| V[Vector]
+  V -->|"8123/tcp"| C[(ClickHouse)]
+  B[Browser] -->|"8091/tcp"| K[Akvokluzo]
+  K -->|"8123/tcp"| C
+  K -->|"443/tcp"| M["Meraki Dashboard API<br>(internet)"]
+```
+
+| From | To | Port | For |
+| --- | --- | --- | --- |
+| browser or reverse proxy | Akvokluzo | 8091/tcp | web UI (`-listen`) |
+| firewall | Vector | 514/udp, 1514/udp, 1514/tcp | syslog; the ports of the appliance |
+| Akvokluzo, Vector | ClickHouse | 8123/tcp | log lines, flows |
+
+**Internet: outgoing rules**
+
+| From | To | Port | For |
+| --- | --- | --- | --- |
+| Akvokluzo | `api.meraki.com`, `*.meraki.com` | 443/tcp | reading the rules; the API redirects to a shard such as `n123.meraki.com` |
+
+Nothing on the internet needs to reach Akvokluzo. All rules of the
+appliance:
+[network.md](https://github.com/akvarelo/appliance/blob/main/docs/network.md).
+
 ## Quick start
 
 Needs a ClickHouse.
