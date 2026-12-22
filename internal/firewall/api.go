@@ -273,7 +273,7 @@ func (s *Service) handleRules(w http.ResponseWriter, r *http.Request) {
 
 	// NetFlow of the firewall, through the outbound rules.
 	if exp := s.exporter(cfg); exp != "" {
-		conns, err := s.flowConns(ctx, exp, from, to, span)
+		conns, err := s.flowConns(ctx, exp, span)
 		if err != nil {
 			out.Errors = append(out.Errors, "netflow: "+err.Error())
 		}
@@ -419,7 +419,7 @@ func (s *Service) handleWhatIf(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		in.Source = "netflow"
-		conns, err = s.flowConns(ctx, cfg.Exporter, from, to, span)
+		conns, err = s.flowConns(ctx, cfg.Exporter, span)
 		conns = outboundOnly(conns)
 	}
 	if err != nil {

@@ -54,7 +54,7 @@
 
   async function loadRules() {
     showErr('rules-err');
-    $('rules-note').textContent = 'Loading…';
+    $('rules-note').textContent = 'Loading rules and hits …';
     try {
       data = await api('GET', `api/rules?window=${$('window').value}&version=${$('version').value || 0}`);
     } catch (err) {
@@ -261,13 +261,19 @@
   async function refresh() {
     status = await api('GET', 'api/status');
     renderState();
-    if (status.configured) {
-      await loadHistory().catch(() => {});
-      await loadRules();
-    }
+    await loadAll();
   }
 
-  refresh().then(() => {
-    $('main').hidden = false;
+  async function loadAll() {
+    if (!status.configured) return;
+    await loadHistory().catch(() => {});
+    await loadRules();
+  }
+
+  api('GET', 'api/status').then(async (s) => {
+    status = s;
+    renderState();
+    $('main').hidden = false; // the rules follow, they can take seconds
+    await loadAll();
   }).catch(() => { $('na').hidden = false; });
 })();

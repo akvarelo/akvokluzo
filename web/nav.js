@@ -18,7 +18,6 @@
     logo: LOGO,
     pages: [['rules', './', 'Rules']],
     settings: 'settings.html',
-    themeKey: 'akvokluzo:theme',
     health: 'api/health',
   });
 })();

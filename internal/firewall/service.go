@@ -23,6 +23,8 @@ type Service struct {
 	syncing sync.Mutex
 	// conns caches flowConns by exporter and window
 	conns map[string]cachedConns
+	// loading marks the windows being refreshed in the background
+	loading map[string]bool
 }
 
 // Status is the state of the rule sync.
@@ -48,7 +50,7 @@ func (s *Service) exporter(cfg Config) string {
 
 // NewService wires the parts together.
 func NewService(store *Store, ch *CH, plugin Plugin, log *slog.Logger) *Service {
-	return &Service{store: store, ch: ch, plugin: plugin, log: log, syncNow: make(chan struct{}, 1), conns: map[string]cachedConns{}}
+	return &Service{store: store, ch: ch, plugin: plugin, log: log, syncNow: make(chan struct{}, 1), conns: map[string]cachedConns{}, loading: map[string]bool{}}
 }
 
 // Run creates fw_events and syncs the rules every interval, or sooner when
@@ -75,6 +77,7 @@ func (s *Service) Run(ctx context.Context, every time.Duration) {
 		if err := s.Sync(ctx); err != nil && !errors.Is(err, errNotConfigured) {
 			s.log.Warn("rule sync", "error", err)
 		}
+		s.warm(ctx)
 		select {
 		case <-ctx.Done():
 			return
@@ -144,33 +147,79 @@ func (s *Service) Status() Status {
 	return s.status
 }
 
-// flowConns returns the firewall's NetFlow connections of a window, cached
-// for connsTTL: the rules view and what-ifs ask for the same window often.
-func (s *Service) flowConns(ctx context.Context, exporter string, from, to time.Time, span time.Duration) ([]Conn, error) {
+// flowConns returns the firewall's NetFlow connections of the last span.
+// The query takes seconds, so an answer is reused: up to connsTTL as it is,
+// then up to connsStale while a new one is fetched in the background.
+func (s *Service) flowConns(ctx context.Context, exporter string, span time.Duration) ([]Conn, error) {
 	key := exporter + "|" + span.String()
 	s.mu.Lock()
 	c, ok := s.conns[key]
-	s.mu.Unlock()
-	if ok && time.Since(c.at) < connsTTL {
-		return c.conns, nil
+	age := time.Since(c.at)
+	if !ok || age >= connsStale(span) {
+		s.mu.Unlock()
+		return s.loadConns(ctx, key, exporter, span)
 	}
-	conns, err := s.ch.FlowConns(ctx, from, to, exporter, MaxConns)
+	if age >= connsTTL && !s.loading[key] {
+		s.loading[key] = true
+		go func() {
+			ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+			defer cancel()
+			if _, err := s.loadConns(ctx, key, exporter, span); err != nil {
+				s.log.Warn("netflow refresh", "window", span, "error", err)
+			}
+			s.mu.Lock()
+			delete(s.loading, key)
+			s.mu.Unlock()
+		}()
+	}
+	s.mu.Unlock()
+	return c.conns, nil
+}
+
+// loadConns asks ClickHouse and fills the cache.
+func (s *Service) loadConns(ctx context.Context, key, exporter string, span time.Duration) ([]Conn, error) {
+	to := time.Now().UTC()
+	conns, err := s.ch.FlowConns(ctx, to.Add(-span), to, exporter, MaxConns)
 	if err != nil {
 		return nil, err
 	}
 	s.mu.Lock()
+	defer s.mu.Unlock()
 	for k, c := range s.conns {
-		if time.Since(c.at) >= connsTTL {
+		if time.Since(c.at) >= maxStale {
 			delete(s.conns, k) // up to MaxConns entries each
 		}
 	}
 	s.conns[key] = cachedConns{at: time.Now(), conns: conns}
-	s.mu.Unlock()
 	return conns, nil
 }
 
-// connsTTL is how long the connections of a window are reused.
-const connsTTL = time.Minute
+// warm loads the window the rules page opens with, so the page does not
+// wait for it.
+func (s *Service) warm(ctx context.Context) {
+	cfg, err := s.store.Config(ctx)
+	if err != nil {
+		return
+	}
+	if exp := s.exporter(cfg); exp != "" {
+		if _, err := s.flowConns(ctx, exp, defaultWindow); err != nil {
+			s.log.Warn("netflow", "error", err)
+		}
+	}
+}
+
+const (
+	connsTTL = time.Minute
+	maxStale = time.Hour
+	// defaultWindow is the window the rules page opens with.
+	defaultWindow = 24 * time.Hour
+)
+
+// connsStale is how old an answer may be: a twentieth of its window (3 min
+// for 1 h), at most maxStale.
+func connsStale(span time.Duration) time.Duration {
+	return max(connsTTL, min(span/20, maxStale))
+}
 
 // MaxConns caps the connections replayed per request; the busiest come
 // first, so the cap cuts the long tail.
