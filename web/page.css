@@ -2,7 +2,6 @@
 .inv details summary { cursor: pointer; color: var(--fg-muted); font-size: 13px; }
 .fw-rules td { font-size: 12.5px; }
 .fw-act { font-weight: 600; }
-.fw-allow { color: var(--ok); }
 .fw-deny .fw-act, .fw-act.fw-deny, .fw-deny-text { color: var(--danger); }
 .fw-skipped td { opacity: .45; text-decoration: line-through; }
 .fw-skipped td:first-child { opacity: 1; text-decoration: none; }
