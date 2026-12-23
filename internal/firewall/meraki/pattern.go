@@ -215,8 +215,7 @@ func samePorts(a, b []firewall.PortRange) bool {
 }
 
 // RuleFor finds the rule a log line came from: the first rule with exactly
-// the logged condition; failing that, the first rule with the logged action
-// that matches the line's connection.
+// the logged condition.
 func (p *Plugin) RuleFor(ev firewall.Event, rs firewall.RuleSet) (string, bool) {
 	kinds := []string{firewall.Outbound}
 	if ev.Direction == firewall.Inbound {
@@ -226,29 +225,26 @@ func (p *Plugin) RuleFor(ev firewall.Event, rs firewall.RuleSet) (string, bool) 
 	for _, k := range kinds {
 		rules = append(rules, rs.Kind(k)...)
 	}
-	if c, ok := parsePattern(ev.Pattern); ok {
-		for _, r := range rules {
-			if c.same(r) {
-				return r.Ref, true
-			}
-		}
-		// Port forwarding: the line names the public address and port.
-		if ev.Direction == firewall.Inbound && c.action == "allow" {
-			if ref := inboundFor(c, ev.Conn, append(rs.Kind(firewall.Forward), rs.Kind(firewall.ToFirewall)...)); ref != "" {
-				return ref, true
-			}
-		}
-		if len(c.protos) == 0 && len(c.src)+len(c.dst)+len(c.sports)+len(c.dports) == 0 {
-			for _, r := range rules {
-				if r.Default && r.Action == c.action {
-					return r.Ref, true
-				}
-			}
-		}
+	c, ok := parsePattern(ev.Pattern)
+	if !ok {
+		return "", false
 	}
 	for _, r := range rules {
-		if r.Action == ev.Action && r.Matches(ev.Conn) {
-			return r.Ref, false
+		if c.same(r) {
+			return r.Ref, true
+		}
+	}
+	// Port forwarding: the line names the public address and port.
+	if ev.Direction == firewall.Inbound && c.action == "allow" {
+		if ref := inboundFor(c, ev.Conn, append(rs.Kind(firewall.Forward), rs.Kind(firewall.ToFirewall)...)); ref != "" {
+			return ref, true
+		}
+	}
+	if len(c.protos) == 0 && len(c.src)+len(c.dst)+len(c.sports)+len(c.dports) == 0 {
+		for _, r := range rules {
+			if r.Default && r.Action == c.action {
+				return r.Ref, true
+			}
 		}
 	}
 	return "", false

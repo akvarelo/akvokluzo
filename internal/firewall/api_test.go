@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 
@@ -71,9 +72,12 @@ func TestRules(t *testing.T) {
 	var v struct {
 		Rules []struct {
 			Ref, Comment string
-			Log          *struct{ Count, Approx uint64 }
-			Flow         *struct{ Count uint64 }
-			Shadow       *struct {
+			Log          *struct {
+				Count    uint64
+				Patterns []struct{ Pattern string }
+			}
+			Flow   *struct{ Count uint64 }
+			Shadow *struct {
 				By        string
 				Redundant bool
 			}
@@ -93,7 +97,7 @@ func TestRules(t *testing.T) {
 		}
 	}
 	ssh, lans, dns, smb, def := v.Rules[got["no ssh from clients"]], v.Rules[got["lans anywhere"]], v.Rules[got["dns"]], v.Rules[got["no smb"]], v.Rules[got["Default rule"]]
-	if ssh.Log == nil || ssh.Log.Count != 120 || ssh.Log.Approx != 0 || ssh.Flow == nil || ssh.Flow.Count != 7 {
+	if ssh.Log == nil || ssh.Log.Count != 120 || len(ssh.Log.Patterns) != 1 || ssh.Flow == nil || ssh.Flow.Count != 7 {
 		t.Errorf("ssh: log %+v flow %+v", ssh.Log, ssh.Flow)
 	}
 	// 40 https flows; the one from the internet is not an outbound one
@@ -106,8 +110,12 @@ func TestRules(t *testing.T) {
 	if smb.Shadow == nil || smb.Shadow.By != lans.Ref || smb.Shadow.Redundant {
 		t.Errorf("smb never applies behind lans: %+v", smb.Shadow)
 	}
-	if def.Log == nil || def.Log.Count < 40 || def.Shadow != nil {
+	if def.Log == nil || def.Log.Count != 40 || def.Shadow != nil {
 		t.Errorf("default rule: log %+v shadow %+v", def.Log, def.Shadow)
+	}
+
+	if len(v.Unmatched) != 1 || v.Unmatched[0].Pattern != "allow tcp && dst port 8443" {
+		t.Errorf("unmatched %+v", v.Unmatched)
 	}
 
 	var hits struct{ Log []struct{ Count uint64 } }
@@ -118,6 +126,45 @@ func TestRules(t *testing.T) {
 	c.do("GET", "/api/rules/nope/hits", "", 404, nil)
 	for _, bad := range []string{"x", "-1h", "31d", "0d"} {
 		c.do("GET", "/api/rules?window="+bad, "", 400, nil)
+	}
+}
+
+// Every connection of a rule text is replayed, not one for all.
+func TestReplay(t *testing.T) {
+	c := connected(t)
+	var v struct {
+		Lines    uint64
+		Conns    int
+		Landings []struct {
+			Action  string
+			Count   uint64
+			Differs bool
+		}
+	}
+	c.do("GET", "/api/replay?window=1h&direction=outbound&action=allow&pattern="+url.QueryEscape("allow tcp && dst port 8443"), "", 200, &v)
+	if v.Lines != 3 || v.Conns != 2 || len(v.Landings) != 2 {
+		t.Fatalf("replay %+v", v)
+	}
+	if a, d := v.Landings[0], v.Landings[1]; a.Action != "allow" || a.Count != 2 || a.Differs || d.Action != "deny" || d.Count != 1 || !d.Differs {
+		t.Errorf("landings %+v", v.Landings)
+	}
+	c.do("GET", "/api/replay?direction=outbound", "", 400, nil)
+	c.do("GET", "/api/replay?direction=up&pattern=x", "", 400, nil)
+}
+
+func TestLog(t *testing.T) {
+	c := connected(t)
+	var v struct {
+		To    int64
+		Total uint64
+		Lines []struct{ Src, Message, Ref string }
+	}
+	c.do("GET", "/api/log?window=1h&src=10.0.1.0/24&dst=10.0.2.9&port=22&text=00:00:5e", "", 200, &v)
+	if v.Total != 201 || len(v.Lines) != 200 || v.To == 0 || v.Lines[0].Ref != "out-1" || !strings.Contains(v.Lines[0].Message, "mac=") {
+		t.Errorf("%d of %d lines, first %+v", len(v.Lines), v.Total, v.Lines[:1])
+	}
+	for _, bad := range []string{"src=nowhere", "port=0", "port=70000", "offset=-1", "offset=20000", "to=x", "window=31d"} {
+		c.do("GET", "/api/log?"+bad, "", 400, nil)
 	}
 }
 

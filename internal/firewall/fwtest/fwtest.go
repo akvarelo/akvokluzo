@@ -98,6 +98,17 @@ func clickhouse(w http.ResponseWriter, r *http.Request) {
 			"src": src, "dst": dst, "proto": proto, "sport": 50000, "dport": dport})
 	}
 	switch {
+	case strings.Contains(q, "count() AS total"):
+		out.Encode(m{"total": 201})
+	case strings.Contains(q, "AS ms"):
+		if strings.Contains(q, "OFFSET 200") {
+			return
+		}
+		for i := range 200 {
+			out.Encode(m{"ms": (now - int64(i)) * 1000, "firewall": "fw01", "direction": "outbound", "action": "deny", "src": "10.0.1.5", "dst": "10.0.2.9",
+				"proto": "tcp", "sport": 50000, "dport": 22, "pattern": "deny tcp && dst port 22 && (src 10.0.1.0/24)",
+				"message": "<134>1 1797501955.72 fw01 firewall src=10.0.1.5 dst=10.0.2.9 mac=00:00:5E:00:53:01 protocol=tcp sport=50000 dport=22 pattern: deny tcp && dst port 22 && (src 10.0.1.0/24)"})
+		}
 	case strings.Contains(q, "GROUP BY direction, action, pattern"):
 		line(firewall.Outbound, "deny", "deny tcp && dst port 22 && (src 10.0.1.0/24)", 120, "10.0.1.5", "10.0.2.9", "tcp", 22)
 		line(firewall.Outbound, "deny", "deny all", 40, "10.0.7.7", "203.0.113.53", "tcp", 443)
@@ -110,6 +121,9 @@ func clickhouse(w http.ResponseWriter, r *http.Request) {
 		}
 		out.Encode(m{"src": "10.0.1.5", "dst": "10.0.2.9", "proto": 6, "dport": 22, "n": 7, "bytes": 5000})
 		out.Encode(m{"src": "203.0.113.9", "dst": "10.0.2.80", "proto": 6, "dport": 443, "n": 99, "bytes": 9000}) // inbound
+	case strings.Contains(r.URL.Query().Get("param_pats"), "8443"):
+		out.Encode(m{"src": "10.0.1.6", "dst": "203.0.113.44", "proto": "tcp", "dport": 8443, "n": 2})
+		out.Encode(m{"src": "10.9.9.9", "dst": "203.0.113.44", "proto": "tcp", "dport": 8443, "n": 1})
 	case strings.Contains(q, "FROM fw_events"):
 		out.Encode(m{"src": "10.0.1.5", "dst": "10.0.2.9", "proto": "tcp", "dport": 22, "n": 120})
 	}

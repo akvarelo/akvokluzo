@@ -5,7 +5,7 @@
   Kit.header({
     name: 'Akvokluzo',
     logo: 'akvokluzo',
-    pages: [['rules', './', 'Rules']],
+    pages: [['rules', './', 'Rules'], ['log', 'log.html', 'Syslog']],
     settings: 'settings.html',
     health: 'api/health',
   });

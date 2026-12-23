@@ -25,6 +25,8 @@ type Service struct {
 	conns map[string]cachedConns
 	// loading marks the windows being refreshed in the background
 	loading map[string]bool
+	// unknown are the rule texts already seen that fit no rule
+	unknown map[string]bool
 }
 
 // Status is the state of the rule sync.
@@ -50,7 +52,7 @@ func (s *Service) exporter(cfg Config) string {
 
 // NewService wires the parts together.
 func NewService(store *Store, ch *CH, plugin Plugin, log *slog.Logger) *Service {
-	return &Service{store: store, ch: ch, plugin: plugin, log: log, syncNow: make(chan struct{}, 1), conns: map[string]cachedConns{}, loading: map[string]bool{}}
+	return &Service{store: store, ch: ch, plugin: plugin, log: log, syncNow: make(chan struct{}, 1), conns: map[string]cachedConns{}, loading: map[string]bool{}, unknown: map[string]bool{}}
 }
 
 // Run creates fw_events and syncs the rules every interval, or sooner when
@@ -138,6 +140,22 @@ func (s *Service) RequestSync(force bool) {
 	case s.syncNow <- struct{}{}:
 	default:
 	}
+}
+
+// newTexts reports whether a line newer than the last sync has a rule text
+// that fits no rule and was not seen before. Some texts never fit (denies the
+// vendor's API does not list), so each one asks for a sync only once.
+func (s *Service) newTexts(unmatched []PatternHits) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	found := false
+	for _, p := range unmatched {
+		if p.Last.After(s.status.LastSync) && !s.unknown[p.Pattern] {
+			s.unknown[p.Pattern] = true
+			found = true
+		}
+	}
+	return found
 }
 
 // Status returns the sync state.

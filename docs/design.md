@@ -49,9 +49,8 @@ type Plugin interface {
 	Check(ctx context.Context, s Settings) ([]Firewall, error)
 	// Rules fetches the current rule set of one firewall, normalised.
 	Rules(ctx context.Context, s Settings, fw Firewall) (RuleSet, error)
-	// RuleFor ties a logged line to a rule; exact is false when it was found
-	// by replaying the line's connection instead of by its text.
-	RuleFor(ev Event, rs RuleSet) (ref string, exact bool)
+	// RuleFor finds the rule a logged line came from by the rule text in it.
+	RuleFor(ev Event, rs RuleSet) (ref string, ok bool)
 	// VectorConfig turns this vendor's syslog lines into fw_events rows,
 	// written to ClickHouse at the given HTTP base URL.
 	VectorConfig(clickhouse string) string
@@ -67,9 +66,20 @@ side matches nothing in a replay and the UI says so.
 
 ## Hits
 
-- **Log lines**: grouped by rule text and tied to rules by the plugin.
-  Lines whose text fits no rule are listed separately and trigger a sync
-  (at most every 5 minutes): the rules changed since the last sync.
+- **Log lines**: grouped by rule text and tied to rules by the plugin, only
+  when the text is exactly the rule's condition. The rules page shows the
+  texts behind each rule.
+- **Lines without a rule** are listed by rule text. A text seen for the
+  first time triggers a sync (at most every 5 minutes): the rules may have
+  changed. Some texts never fit, see Meraki below.
+- **Replay** of such a text (on request) runs all its connections through
+  the rules, first match wins, and shows how many lines land on which rule
+  and where the result differs from what the firewall logged. Inbound:
+  forwards and services by their public end, then the inbound rules. It is
+  a guess about the firewall, so it never counts as hits. Source ports are
+  one sample per connection.
+- **Syslog page**: the stored lines with a filter (`/api/log`), 200 at a
+  time, up to 10 000 lines deep. `message` holds the line as received.
 - **NetFlow replay** (with `-flows`): the firewall's own flows (exporter picked in the UI)
   run through the outbound rules. Both directions of a connection fold into
   one, client to server: the side with the higher port rank (well-known >
@@ -132,8 +142,10 @@ the rule set when its hash changed. The UI can show an older rule set.
 - **Tying a line to a rule**: the MX logs the rule's *condition*, not its
   number. The pattern is parsed into action, protocol, prefixes and ports and
   compared with each rule; the first equal one wins, `allow all` / `deny all`
-  is the default rule. Failing that, the first rule with the logged action
-  that matches the line's connection (counted as "by replay").
+  is the default rule.
+- **Denies without a rule**: traffic to a NAT address that none of its
+  allowed ports covers is logged as `1 dst <public address>`. The API lists no
+  such rule; a replay lands on the inbound default.
 - **Only rules with logging on produce lines** (in practice few). The rules
   view marks the others; their hits come from NetFlow (when configured).
 - **MX NetFlow is pre-NAT**: internal addresses on both sides, so the replay
@@ -149,6 +161,7 @@ the rule set when its hash changed. The UI can show an older rule set.
 | src, dst | String |
 | sport, dport | UInt16 |
 | pattern | LowCardinality(String) |
+| message | String, the line as received |
 
 TTL 30 days. Created by Akvokluzo on start, filled by Vector.
 

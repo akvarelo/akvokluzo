@@ -70,9 +70,10 @@ func (c *CH) do(ctx context.Context, sql string, params map[string]string, fn fu
 	return sc.Err()
 }
 
-// EnsureTable creates fw_events; Vector writes into it.
+// EnsureTable creates fw_events, or adds what an older one lacks; Vector
+// writes into it.
 func (c *CH) EnsureTable(ctx context.Context) error {
-	return c.do(ctx, `CREATE TABLE IF NOT EXISTS fw_events (
+	if err := c.do(ctx, `CREATE TABLE IF NOT EXISTS fw_events (
   timestamp DateTime64(3),
   firewall LowCardinality(String),
   exporter LowCardinality(String),
@@ -83,11 +84,15 @@ func (c *CH) EnsureTable(ctx context.Context) error {
   dst String,
   sport UInt16,
   dport UInt16,
-  pattern LowCardinality(String)
+  pattern LowCardinality(String),
+  message String CODEC(ZSTD(3))
 ) ENGINE = MergeTree
 PARTITION BY toYYYYMMDD(timestamp)
 ORDER BY (firewall, timestamp)
-TTL toDateTime(timestamp) + INTERVAL 30 DAY`, nil, nil)
+TTL toDateTime(timestamp) + INTERVAL 30 DAY`, nil, nil); err != nil {
+		return err
+	}
+	return c.do(ctx, `ALTER TABLE fw_events ADD COLUMN IF NOT EXISTS message String CODEC(ZSTD(3))`, nil, nil)
 }
 
 func window(from, to time.Time) map[string]string {
@@ -100,6 +105,7 @@ type PatternHits struct {
 	Action    string    `json:"action"`
 	Pattern   string    `json:"pattern"`
 	Count     uint64    `json:"count"`
+	Conns     uint64    `json:"conns"` // distinct connections, estimated
 	Last      time.Time `json:"last"`
 	Sample    Conn      `json:"sample"` // one connection of these lines
 }
@@ -107,7 +113,7 @@ type PatternHits struct {
 // Patterns groups the log lines of the window by rule text.
 func (c *CH) Patterns(ctx context.Context, from, to time.Time) ([]PatternHits, error) {
 	var out []PatternHits
-	err := c.do(ctx, `SELECT direction, action, pattern, count() AS n, toUnixTimestamp(max(timestamp)) AS last,
+	err := c.do(ctx, `SELECT direction, action, pattern, count() AS n, uniq(src, dst, protocol, dport) AS conns, toUnixTimestamp(max(timestamp)) AS last,
   any(src) AS src, any(dst) AS dst, any(protocol) AS proto, any(sport) AS sport, any(dport) AS dport
 FROM fw_events
 WHERE timestamp >= toDateTime({from:UInt32}) AND timestamp < toDateTime({to:UInt32})
@@ -117,13 +123,13 @@ LIMIT 5000
 FORMAT JSONEachRow`, window(from, to), func(b []byte) error {
 		var r struct {
 			Direction, Action, Pattern, Src, Dst, Proto string
-			N, Last                                     int64
+			N, Conns, Last                              int64
 			Sport, Dport                                uint16
 		}
 		if err := json.Unmarshal(b, &r); err != nil {
 			return err
 		}
-		h := PatternHits{Direction: r.Direction, Action: r.Action, Pattern: r.Pattern, Count: uint64(r.N), Last: time.Unix(r.Last, 0).UTC()}
+		h := PatternHits{Direction: r.Direction, Action: r.Action, Pattern: r.Pattern, Count: uint64(r.N), Conns: uint64(r.Conns), Last: time.Unix(r.Last, 0).UTC()}
 		h.Sample.Src, _ = netip.ParseAddr(r.Src)
 		h.Sample.Dst, _ = netip.ParseAddr(r.Dst)
 		h.Sample.Proto, h.Sample.SPort, h.Sample.DPort, h.Sample.Count = r.Proto, r.Sport, r.Dport, uint64(r.N)

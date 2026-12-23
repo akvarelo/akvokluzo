@@ -5,6 +5,9 @@ binary, web UI included.
 
 - **Hits:** which rules are used, by what and when, from the firewall's syslog
   and optionally NetFlow.
+- **Lines without a rule:** log lines whose rule text fits no rule, grouped by
+  that text; a replay shows where they would land.
+- **Syslog search:** find a connection in the log, down to the raw line.
 - **Dead rules:** which rules never apply because an earlier rule covers them.
 - **What-if:** what would be blocked or allowed if a rule were removed or added.
 - **History:** every rule set that was synced, with its hits.
@@ -134,6 +137,9 @@ only with `-home` and `-logout`.
 | `POST /api/sync` | sync the rules now |
 | `GET /api/rules` | rules with hits and shadowing for a window and rule version |
 | `GET /api/rules/{ref}/hits` | syslog connections behind one rule |
+| `GET /api/ruleset` | rules alone, without hits |
+| `GET /api/replay` | where the log lines of one rule text land in the rules |
+| `GET /api/log` | search the stored syslog lines |
 | `GET /api/history` | stored rule versions |
 | `POST /api/whatif` | replay with skipped, added or changed rules |
 | `GET /api/exporters` | NetFlow exporters (with `-flows`) |

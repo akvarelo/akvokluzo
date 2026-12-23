@@ -44,10 +44,11 @@
       <p class="inv-err" id="rules-err" hidden></p>
 
       <div id="unmatched-sec" hidden>
-        <h2>Log lines without a rule</h2>
-        <p class="muted">Their rule text fits no synced rule: the rules changed since, or a rule the API does not show.</p>
+        <h2>Log lines without a rule <button type="button" id="replay-all">Replay all</button></h2>
+        <p class="muted">Their rule text fits no synced rule: the rules changed since, or the firewall has a rule its API does not list.
+          <em>Replay</em> runs their connections through the rules above and shows where they land.</p>
         <table class="inv-table">
-          <thead><tr><th>Direction</th><th>Action</th><th>Rule text</th><th class="num">Lines</th><th>Last</th></tr></thead>
+          <thead><tr><th>Direction</th><th>Action</th><th>Rule text</th><th class="num">Lines</th><th class="num">Connections</th><th>Last</th><th></th></tr></thead>
           <tbody id="unmatched-body"></tbody>
         </table>
       </div>
@@ -76,6 +77,7 @@
     </section>
   </main>
   <div id="toast" class="toast" hidden></div>
+<script src="conns.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

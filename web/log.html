@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Akvokluzo · Syslog</title>
+  <link rel="stylesheet" href="kit.css">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 256 256'><g stroke='%237d8ea8' stroke-width='14' stroke-linecap='round'><path d='M50 128 H118'/><path d='M138 96 H206'/><path d='M138 160 H206'/></g><rect x='114' y='60' width='28' height='136' rx='8' fill='%23f87171'/><circle cx='64' cy='128' r='26' fill='%2360a5fa'/><circle cx='196' cy='96' r='20' fill='%2334d399'/><circle cx='196' cy='160' r='20' fill='%23fbbf24'/></svg>">
+  <link rel="stylesheet" href="page.css">
+  <script>
+    try { const t = JSON.parse(localStorage.getItem('kit:theme')); if (t) document.documentElement.dataset.theme = t; } catch (_) {}
+  </script>
+</head>
+<body class="inv">
+  <header class="topbar" data-page="rules"></header>
+  <script src="kit.js"></script>
+  <script src="nav.js"></script>
+  <p class="inv-err" id="na" hidden>The server does not answer.</p>
+<body class="inv">
+  <header class="topbar" data-page="log"></header>
+  <script src="kit.js"></script>
+  <script src="nav.js"></script>
+
+  <main id="main">
+    <section>
+      <h2>Syslog <span class="muted" id="log-state"></span></h2>
+      <p class="muted">The firewall's decisions as it logged them, newest first. Only rules with logging on write lines.</p>
+      <form id="f-log" class="inv-form">
+        <label>Window<select name="window"><option value="1h">1 hour</option><option value="24h" selected>24 hours</option><option value="7d">7 days</option><option value="30d">30 days</option></select></label>
+        <label>Source<input name="src" list="log-names" placeholder="192.0.2.5, 192.0.2.0/24 or name" autocomplete="off"></label>
+        <label>Destination<input name="dst" list="log-names" placeholder="address, prefix or name" autocomplete="off"></label>
+        <label>Port<input name="port" type="number" min="1" max="65535" placeholder="any"></label>
+        <label>Protocol<select name="proto"><option value="">any</option><option>tcp</option><option>udp</option><option>icmp</option></select></label>
+        <label>Action<select name="action"><option value="">any</option><option>allow</option><option>deny</option></select></label>
+        <label>Direction<select name="direction"><option value="">any</option><option>outbound</option><option>inbound</option></select></label>
+        <label>Text in the line<input name="text" placeholder="e.g. a MAC address" autocomplete="off"></label>
+        <button type="submit" class="primary">Search</button>
+        <button type="button" id="log-reset">Reset</button>
+      </form>
+      <datalist id="log-names"></datalist>
+      <p id="log-pattern" hidden>Only rule text <code></code> <button type="button">Remove</button></p>
+      <p><label><input type="checkbox" id="log-raw"> Raw lines</label></p>
+      <p class="inv-err" id="log-err" hidden></p>
+      <table class="inv-table fw-rules" id="log-table">
+        <thead><tr><th>Time</th><th>Action</th><th>Direction</th><th>Source</th><th class="num">Port</th><th>Destination</th><th>Service</th><th>Rule</th><th>Rule text</th></tr></thead>
+        <tbody id="log-body"></tbody>
+      </table>
+      <p><button type="button" id="log-more" hidden>Older lines</button></p>
+    </section>
+  </main>
+  <div id="toast" class="toast" hidden></div>
+<script src="conns.js"></script>
+<script src="log.js"></script>
+</body>
+</html>

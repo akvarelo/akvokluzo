@@ -82,7 +82,7 @@ func TestRuleFor(t *testing.T) {
 		pattern, dir, action string
 		c                    firewall.Conn
 		want                 string
-		exact                bool
+		ok                   bool
 	}{
 		{"allow udp && ((src 10.0.1.0/24 || src 10.0.2.0/24)) && dst port 53 && dst 10.0.2.10", "outbound", "allow", conn("10.0.1.5", "10.0.2.10", "udp", 53), "out-1", true},
 		{"deny tcp && dst port >= 1024 && dst port <= 65535 && (src 10.0.20.0/24) && (dst 10.0.2.0/24)", "outbound", "deny", conn("10.0.20.7", "10.0.2.9", "tcp", 3389), "out-2", true},
@@ -95,12 +95,13 @@ func TestRuleFor(t *testing.T) {
 		{"0 (tcp || udp) && dst port 4433 && ((dst 198.51.100.1 || dst 203.0.113.200) || false)", "inbound", "allow", conn("192.0.2.7", "198.51.100.1", "udp", 4433), "svc-other", true},
 		{"0 udp && (dst port 500 || dst port 4500) && (dst 198.51.100.1 || dst 203.0.113.201)", "inbound", "allow", conn("192.0.2.7", "198.51.100.1", "udp", 500), "svc-other", true},
 		{"1 all", "inbound", "deny", conn("203.0.113.9", "198.51.100.1", "tcp", 22), "in-1", true},
-		// text from an older rule set: found by replaying the connection
-		{"allow udp && ((src 10.0.1.0/25))", "outbound", "allow", conn("10.0.1.5", "10.0.2.10", "udp", 53), "out-1", false},
+		// text from an older rule set, and a deny the API does not list
+		{"allow udp && ((src 10.0.1.0/25))", "outbound", "allow", conn("10.0.1.5", "10.0.2.10", "udp", 53), "", false},
+		{"1 dst 198.51.100.10", "inbound", "deny", conn("203.0.113.9", "198.51.100.10", "tcp", 23), "", false},
 	} {
-		ref, exact := p.RuleFor(firewall.Event{Direction: tc.dir, Action: tc.action, Pattern: tc.pattern, Conn: tc.c}, rs)
-		if ref != tc.want || exact != tc.exact {
-			t.Errorf("%q: got %s exact=%v, want %s exact=%v", tc.pattern, ref, exact, tc.want, tc.exact)
+		ref, ok := p.RuleFor(firewall.Event{Direction: tc.dir, Action: tc.action, Pattern: tc.pattern, Conn: tc.c}, rs)
+		if ref != tc.want || ok != tc.ok {
+			t.Errorf("%q: got %s ok=%v, want %s ok=%v", tc.pattern, ref, ok, tc.want, tc.ok)
 		}
 	}
 }
@@ -112,5 +113,31 @@ func TestParsePattern(t *testing.T) {
 	}
 	if _, ok := parsePattern("maybe all"); ok {
 		t.Error("unknown action must fail")
+	}
+}
+
+// Lines of a NAT address: allowed ports land on their forward, the rest on
+// the inbound default, not on "other traffic to the firewall".
+func TestReplayInbound(t *testing.T) {
+	rs := testInput(t).normalise()
+	at := func(logged string, c firewall.Conn) firewall.Landing {
+		t.Helper()
+		l := firewall.ReplayLines(rs, firewall.Inbound, logged, []firewall.Conn{c})
+		if len(l) != 1 || l[0].Count != 1 || len(l[0].Top) != 1 {
+			t.Fatalf("landings %+v", l)
+		}
+		return l[0]
+	}
+	if l := at("deny", conn("203.0.113.9", "198.51.100.10", "tcp", 23)); l.Ref != "in-1" || l.Action != "deny" || l.Differs {
+		t.Errorf("closed port of a NAT address: %+v", l)
+	}
+	if l := at("deny", conn("203.0.113.9", "198.51.100.10", "tcp", 3000)); l.Ref != "nat1-1-1" || !l.Differs {
+		t.Errorf("open port logged as denied: %+v", l)
+	}
+	if l := at("deny", conn("203.0.113.9", "198.51.100.1", "tcp", 23)); l.Ref != "in-1" {
+		t.Errorf("closed port of the firewall: %+v", l)
+	}
+	if l := at("allow", conn("203.0.113.9", "198.51.100.1", "icmp", 0)); l.Ref != "svc-icmp" || l.Differs {
+		t.Errorf("ping: %+v", l)
 	}
 }

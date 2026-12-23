@@ -3,6 +3,7 @@
   'use strict';
 
   const { $, esc, num, bytes, ago, api, toast, showErr } = Kit;
+  const { who, svc, act, logLink } = Conns;
 
   let status = null;
   let data = null;          // last /api/rules answer
@@ -11,7 +12,7 @@
   let tests = [];           // test rules of the what-if
   let openRef = null;       // rule whose hits are shown
   const hitsCache = new Map(); // ref -> answer, for the rules loaded
-  let names = new Map();    // address -> device name (-names)
+  const replays = new Map(); // rule text -> where its lines land, for the rules loaded
 
   // ---- connection --------------------------------------------------------
 
@@ -63,6 +64,7 @@
       return;
     }
     hitsCache.clear();
+    replays.clear();
     renderRules();
   }
 
@@ -71,6 +73,8 @@
   function renderRules() {
     const rules = data.rules.filter((r) => r.kind === kind);
     const notes = [`${num(data.log_lines)} syslog lines in the window`];
+    const loose = data.unmatched.reduce((a, p) => a + p.count, 0);
+    if (loose) notes.push(`${num(loose)} of them without a rule, listed below`);
     if (data.exporter) {
       notes.push(`${num(data.flow_conns)} NetFlow connections of ${data.exporter}${data.flow_cut ? ' (only the busiest)' : ''}`);
       if (kind !== 'outbound') notes.push('NetFlow is replayed through outbound rules only');
@@ -88,7 +92,7 @@
       const hits = (r.log?.count || 0) + (r.flow?.conns || 0);
       if (!hits && !r.default) n.push('<span class="muted">no hits</span>');
       if (!r.logging && kind === 'outbound' && !r.default) n.push('<span class="muted" title="Syslog is off for this rule: hits come from NetFlow only">not logged</span>');
-      const log = r.log ? `${num(r.log.count)}<div class="muted">${ago(r.log.last)}${r.log.approx ? ` · ${num(r.log.approx)} by replay` : ''}</div>` : '';
+      const log = r.log ? `${num(r.log.count)}<div class="muted">${ago(r.log.last)}</div>` : '';
       const flow = r.flow ? `${num(r.flow.conns)}<div class="muted">${bytes(r.flow.bytes)}</div>` : '';
       const canSkip = kind === 'outbound' && !r.default && data.version.id === 0;
       return `<tr data-ref="${esc(r.ref)}" title="Click for the connections behind the hits" class="fw-row${r.action === 'deny' ? ' fw-deny' : ''}${skip.has(r.ref) ? ' fw-skipped' : ''}${openRef === r.ref ? ' fw-open' : ''}">
@@ -105,17 +109,64 @@
         <td>${n.join('<br>')}</td></tr>${openRef === r.ref ? '<tr class="fw-detail"><td colspan="11" id="fw-hits">Loading …</td></tr>' : ''}`;
     }).join('') || '<tr><td colspan="11" class="muted">No rules of this kind.</td></tr>';
 
-    $('unmatched-sec').hidden = !data.unmatched.length;
-    $('unmatched-body').innerHTML = data.unmatched.map((p) => `<tr>
-      <td>${esc(p.direction)}</td><td>${esc(p.action)}</td><td><code>${esc(p.pattern)}</code></td>
-      <td class="num">${num(p.count)}</td><td>${ago(p.last)}</td></tr>`).join('');
+    renderUnmatched();
     if (openRef && $('fw-hits')) loadHits(openRef);
   }
 
-  // ---- hits of one rule ------------------------------------------------------
+  // ---- log lines without a rule ----------------------------------------------
 
-  const who = (a) => (names.get(a) ? `${esc(names.get(a))} <span class="muted">${esc(a)}</span>` : esc(a));
-  const svc = (c) => `${esc(c.proto)}${c.dport ? '/' + c.dport : ''}${c.bidir ? ' <span class="muted" title="Direction unknown (no ports): both ways in one">↔</span>' : ''}`;
+  function renderUnmatched() {
+    $('unmatched-sec').hidden = !data.unmatched.length;
+    $('unmatched-body').innerHTML = data.unmatched.map((p, i) => {
+      const a = replays.get(p.pattern);
+      return `<tr>
+        <td>${esc(p.direction)}</td><td>${act(p.action)}</td><td><code>${esc(p.pattern)}</code></td>
+        <td class="num">${num(p.count)}</td><td class="num">${num(p.conns)}</td><td>${ago(p.last)}</td>
+        <td class="acts"><button type="button" data-replay="${i}">Replay</button>
+          <a href="${esc(logLink({ pattern: p.pattern, window: $('window').value }))}">Lines</a></td></tr>
+        ${a ? `<tr class="fw-detail"><td colspan="7">${landings(a, p)}</td></tr>` : ''}`;
+    }).join('');
+  }
+
+  // landings tells which rules the connections of one rule text hit.
+  function landings(a, p) {
+    if (a.loading) return 'Replaying …';
+    if (a.error) return `<p class="inv-err">${esc(a.error)}</p>`;
+    if (!a.landings.length) return 'No connections in the window.';
+    return `<p>${num(a.conns)} connections${a.cut ? ' (only the busiest)' : ''} through the ${esc(p.direction)} rules:</p>` + a.landings.map((l) => `
+      <details><summary>${decision(l)} · ${num(l.count)} lines, ${num(l.conns)} connections
+        ${l.differs ? `<span class="fw-warn">the firewall logged ${esc(p.action)}</span>` : ''}</summary>
+        ${connTable(l.top)}</details>`).join('');
+  }
+
+  async function replay(p) {
+    replays.set(p.pattern, { loading: true });
+    renderUnmatched();
+    const from = data; // the rules may be reloaded meanwhile
+    let a;
+    try {
+      a = await api('GET', 'api/replay?' + new URLSearchParams({
+        direction: p.direction, action: p.action, pattern: p.pattern, window: $('window').value, version: $('version').value || 0,
+      }));
+    } catch (err) { a = { error: err.message }; }
+    if (from !== data) return;
+    replays.set(p.pattern, a);
+    renderUnmatched();
+  }
+
+  $('unmatched-body').addEventListener('click', (ev) => {
+    const b = ev.target.closest('[data-replay]');
+    if (b) replay(data.unmatched[+b.dataset.replay]);
+  });
+  $('replay-all').addEventListener('click', async () => {
+    const from = data;
+    for (const p of from.unmatched) { // one after the other: each is a query
+      if (from !== data) return;
+      await replay(p);
+    }
+  });
+
+  // ---- hits of one rule ------------------------------------------------------
 
   function top(list, key, label) {
     const m = new Map();
@@ -132,9 +183,10 @@
 
   function connTable(list) {
     return `<div class="fw-scroll"><table class="inv-table"><thead><tr><th>Source</th><th>Destination</th><th>Service</th>
-      <th class="num">Lines</th><th class="num">Last</th></tr></thead><tbody>
+      <th class="num">Lines</th><th class="num">Last</th><th></th></tr></thead><tbody>
       ${list.map((c) => `<tr><td>${who(c.src)}</td><td>${who(c.dst)}</td><td>${svc(c)}</td>
-        <td class="num">${num(c.count)}</td><td class="num">${ago(c.last)}</td></tr>`).join('')}</tbody></table></div>`;
+        <td class="num">${num(c.count)}</td><td class="num">${ago(c.last)}</td>
+        <td><a href="${esc(logLink({ src: c.src, dst: c.dst, port: c.dport, proto: c.proto, window: $('window').value }))}">Lines</a></td></tr>`).join('')}</tbody></table></div>`;
   }
 
   // loadHits shows the syslog lines of a rule: what the firewall decided.
@@ -155,7 +207,10 @@
         ? 'Logging is off for this rule on the firewall, so there are no syslog lines. Turn it on in the Dashboard to analyse it here.'
         : 'No syslog lines in the window.';
     }
+    const texts = data.rules.find((r) => r.ref === ref)?.log?.patterns || [];
     $('fw-hits').innerHTML = `<p>${head}</p>
+      ${texts.length ? `<h4>Rule text in the log</h4><table class="inv-table">${texts.map((p) => `<tr><td><code>${esc(p.pattern)}</code></td>
+        <td class="num">${num(p.count)} lines</td><td><a href="${esc(logLink({ pattern: p.pattern, window: $('window').value }))}">Lines</a></td></tr>`).join('')}</table>` : ''}
       ${h.errors?.length ? `<p class="inv-err">${esc(h.errors.join('; '))}</p>` : ''}
       ${h.log.length ? `<div class="fw-tops">${top(h.log, (c) => c.proto + '/' + c.dport, 'Service')}${top(h.log, (c) => c.src, 'Sources')}${top(h.log, (c) => c.dst, 'Destinations')}</div>
       <h4>Connections</h4>${connTable(h.log)}` : ''}`;
@@ -221,7 +276,7 @@
   const decision = (d) => {
     const r = d.ref ? refOf(data.rules, d.ref) : null;
     const which = !d.ref ? 'no rule' : d.ref.startsWith('test-') ? `test rule ${d.ref.slice(5)}` : r?.default ? 'default rule' : `#${r ? r.position : d.ref}`;
-    return `<span class="fw-act fw-${esc(d.action)}">${esc(d.action)}</span> <span class="muted">${esc(which)}</span>`;
+    return `${act(d.action)} <span class="muted">${esc(which)}</span>`;
   };
 
   $('f-wi').addEventListener('submit', async (ev) => {
@@ -253,10 +308,7 @@
 
   // ---- start -------------------------------------------------------------------
 
-  api('GET', 'api/names').then((m) => {
-    names = new Map(Object.entries(m));
-    if (data) renderRules();
-  }).catch(() => {});
+  Conns.load.then(() => { if (data) renderRules(); });
 
   async function refresh() {
     status = await api('GET', 'api/status');

@@ -35,10 +35,9 @@ type Plugin interface {
 	// Rules fetches the current rule set of one firewall, normalised.
 	Rules(ctx context.Context, s Settings, fw Firewall) (RuleSet, error)
 
-	// RuleFor ties a logged line to a rule of the rule set. exact is false
-	// when the line's text fit no rule and the rule was found by replaying
-	// the line's connection instead.
-	RuleFor(ev Event, rs RuleSet) (ref string, exact bool)
+	// RuleFor finds the rule a logged line came from by the rule text in it.
+	// ok is false when the text fits no rule.
+	RuleFor(ev Event, rs RuleSet) (ref string, ok bool)
 
 	// VectorConfig returns the Vector configuration that turns this
 	// vendor's syslog lines into fw_events rows, written to ClickHouse at

@@ -14,3 +14,6 @@
 .fw-tops > div { min-width: 220px; }
 .fw-scroll { max-height: 420px; overflow: auto; }
 .no-netflow .col-flow { display: none; }
+.fw-time { white-space: nowrap; }
+.fw-raw { white-space: pre-wrap; overflow-wrap: anywhere; }
+#unmatched-body code, #log-body code { overflow-wrap: anywhere; }

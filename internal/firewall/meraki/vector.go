@@ -31,7 +31,8 @@ transforms:
     inputs: [syslog_udp, syslog_tcp]
     drop_on_abort: true
     source: |
-      m, err = parse_regex(string!(.message), r'^\s*(?:<\d+>)?(?:1 )?(?P<ts>\d{9,}(?:\.\d+)?) (?P<device>\S+) (?P<type>\S+)\s*(?P<rest>.*)$')
+      line = strip_whitespace(string!(.message)) # some senders end it with a newline
+      m, err = parse_regex(line, r'^\s*(?:<\d+>)?(?:1 )?(?P<ts>\d{9,}(?:\.\d+)?) (?P<device>\S+) (?P<type>\S+)\s*(?P<rest>.*)$')
       if err != null { abort }
       if m.type != "firewall" && m.type != "flows" { abort }
       parts = split(string!(m.rest), " pattern: ", limit: 2)
@@ -56,7 +57,8 @@ transforms:
         "dst": kv.dst,
         "sport": to_int(kv.sport) ?? 0,
         "dport": to_int(kv.dport) ?? 0,
-        "pattern": pattern
+        "pattern": pattern,
+        "message": line
       }
 
 sinks:

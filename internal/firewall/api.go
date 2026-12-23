@@ -22,6 +22,9 @@ func (s *Service) Handler() http.Handler {
 	mux.HandleFunc("GET /api/exporters", s.handleExporters)
 	mux.HandleFunc("GET /api/rules", s.handleRules)
 	mux.HandleFunc("GET /api/rules/{ref}/hits", s.handleRuleHits)
+	mux.HandleFunc("GET /api/ruleset", s.handleRuleSet)
+	mux.HandleFunc("GET /api/replay", s.handleReplay)
+	mux.HandleFunc("GET /api/log", s.handleLog)
 	mux.HandleFunc("GET /api/history", s.handleHistory)
 	mux.HandleFunc("POST /api/whatif", s.handleWhatIf)
 	return mux
@@ -174,9 +177,9 @@ func (s *Service) handleHistory(w http.ResponseWriter, r *http.Request) {
 
 // LogHits is how often a rule shows up in the log.
 type LogHits struct {
-	Count  uint64    `json:"count"`
-	Last   time.Time `json:"last"`
-	Approx uint64    `json:"approx,omitempty"` // lines tied by replay, not by their text
+	Count    uint64        `json:"count"`
+	Last     time.Time     `json:"last"`
+	Patterns []PatternHits `json:"patterns"` // the rule texts of the lines
 }
 
 type ruleView struct {
@@ -200,6 +203,37 @@ type rulesView struct {
 	Errors    []string      `json:"errors,omitempty"`
 }
 
+func versionID(r *http.Request) int64 {
+	id, _ := strconv.ParseInt(r.URL.Query().Get("version"), 10, 64)
+	return id
+}
+
+// ruleSet loads the rules of ?version= (0: the current ones) of the
+// configured firewall; when there are none it answers the request.
+func (s *Service) ruleSet(w http.ResponseWriter, r *http.Request) (Config, RuleSet, bool) {
+	cfg, err := s.store.Config(r.Context())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return cfg, RuleSet{}, false
+	}
+	rs, ok, err := s.store.RuleSet(r.Context(), cfg.Firewall.Name, versionID(r))
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return cfg, rs, false
+	}
+	if !ok {
+		writeError(w, http.StatusNotFound, errors.New("no rules synced yet"))
+	}
+	return cfg, rs, ok
+}
+
+// handleRuleSet returns the rules alone, without hits.
+func (s *Service) handleRuleSet(w http.ResponseWriter, r *http.Request) {
+	if _, rs, ok := s.ruleSet(w, r); ok {
+		writeJSON(w, http.StatusOK, rs.Rules)
+	}
+}
+
 // handleRules returns a rule set with its hits in the window: log lines tied
 // to rules, and the firewall's NetFlow replayed through the outbound rules.
 func (s *Service) handleRules(w http.ResponseWriter, r *http.Request) {
@@ -209,21 +243,11 @@ func (s *Service) handleRules(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err)
 		return
 	}
-	cfg, err := s.store.Config(ctx)
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, err)
-		return
-	}
-	id, _ := strconv.ParseInt(r.URL.Query().Get("version"), 10, 64)
-	rs, ok, err := s.store.RuleSet(ctx, cfg.Firewall.Name, id)
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, err)
-		return
-	}
+	cfg, rs, ok := s.ruleSet(w, r)
 	if !ok {
-		writeError(w, http.StatusNotFound, errors.New("no rules synced yet"))
 		return
 	}
+	id := versionID(r)
 	out := rulesView{Firewall: rs.Firewall, Vendor: rs.Vendor, Window: r.URL.Query().Get("window"), Exporter: s.exporter(cfg), Unmatched: []PatternHits{}}
 	out.Version = Version{ID: id, Fetched: rs.Fetched, Hash: rs.Hash, Rules: len(rs.Rules)}
 	views := make([]ruleView, len(rs.Rules))
@@ -243,31 +267,25 @@ func (s *Service) handleRules(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		out.Errors = append(out.Errors, "log lines: "+err.Error())
 	}
-	newest := time.Time{}
 	for _, p := range pats {
 		out.LogLines += p.Count
-		ref, exact := s.plugin.RuleFor(Event{Direction: p.Direction, Action: p.Action, Pattern: p.Pattern, Conn: p.Sample}, rs)
+		ref, _ := s.plugin.RuleFor(Event{Direction: p.Direction, Action: p.Action, Pattern: p.Pattern, Conn: p.Sample}, rs)
 		v := byRef[ref]
 		if v == nil {
 			out.Unmatched = append(out.Unmatched, p)
-			if p.Last.After(newest) {
-				newest = p.Last
-			}
 			continue
 		}
 		if v.Log == nil {
 			v.Log = &LogHits{}
 		}
 		v.Log.Count += p.Count
-		if !exact {
-			v.Log.Approx += p.Count
-		}
+		v.Log.Patterns = append(v.Log.Patterns, p)
 		if p.Last.After(v.Log.Last) {
 			v.Log.Last = p.Last
 		}
 	}
-	// Lines newer than the last sync that fit no rule: the rules changed.
-	if id == 0 && newest.After(s.Status().LastSync) {
+	// A new rule text that fits no rule: the rules may have changed.
+	if id == 0 && s.newTexts(out.Unmatched) {
 		s.RequestSync(false)
 	}
 
@@ -450,15 +468,8 @@ func (s *Service) handleRuleHits(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err)
 		return
 	}
-	cfg, err := s.store.Config(ctx)
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, err)
-		return
-	}
-	id, _ := strconv.ParseInt(r.URL.Query().Get("version"), 10, 64)
-	rs, ok, err := s.store.RuleSet(ctx, cfg.Firewall.Name, id)
-	if err != nil || !ok {
-		writeError(w, http.StatusNotFound, errors.New("no rules synced yet"))
+	_, rs, ok := s.ruleSet(w, r)
+	if !ok {
 		return
 	}
 	ref := r.PathValue("ref")
@@ -481,7 +492,7 @@ func (s *Service) handleRuleHits(w http.ResponseWriter, r *http.Request) {
 	}
 	var mine []string
 	for _, p := range pats {
-		if got, _ := s.plugin.RuleFor(Event{Direction: p.Direction, Action: p.Action, Pattern: p.Pattern, Conn: p.Sample}, rs); got == ref {
+		if got, ok := s.plugin.RuleFor(Event{Direction: p.Direction, Action: p.Action, Pattern: p.Pattern, Conn: p.Sample}, rs); ok && got == ref {
 			mine = append(mine, p.Pattern)
 		}
 	}
