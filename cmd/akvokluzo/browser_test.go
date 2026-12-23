@@ -52,6 +52,7 @@ func TestPages(t *testing.T) {
 
 	p.Go(url + "/log.html?src=10.0.1.5&port=22")
 	p.Wait("document.querySelectorAll('#log-body tr').length == 200 && document.querySelector('[name=src]').value == '10.0.1.5'")
+	p.Wait("document.querySelectorAll('header').length == 1 && document.querySelector('.topbar nav a.on').textContent == 'Syslog'")
 	p.Click("#log-body tr td:nth-child(3)")
 	p.Wait("document.querySelector('#log-body .fw-raw').textContent.includes('mac=')")
 	p.Click("#log-raw")
