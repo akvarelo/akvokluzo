@@ -8,6 +8,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"net/http"
 	"os"
@@ -19,6 +20,7 @@ import (
 	"github.com/akvarelo/akvokluzo/internal/firewall"
 	"github.com/akvarelo/akvokluzo/internal/firewall/meraki"
 	"github.com/akvarelo/akvokluzo/web"
+	"github.com/akvarelo/webkit"
 )
 
 // version is set at build time via -ldflags.
@@ -78,21 +80,13 @@ func run() error {
 
 	assets := web.FS()
 	if *webDir != "" {
-		assets = os.DirFS(*webDir)
+		assets = webkit.With(os.DirFS(*webDir))
 	}
-	mux := http.NewServeMux()
-	mux.HandleFunc("GET /api/health", func(w http.ResponseWriter, _ *http.Request) {
-		writeJSON(w, map[string]string{"version": version, "home": *home, "logout": *logout})
-	})
-	mux.HandleFunc("GET /api/names", namesHandler(*names, log))
-	mux.Handle("/api/", svc.Handler())
-	mux.Handle("/", http.FileServerFS(assets))
-
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	go svc.Run(ctx, *every)
 
-	srv := &http.Server{Addr: *listen, Handler: mux, ReadHeaderTimeout: 10 * time.Second}
+	srv := &http.Server{Addr: *listen, Handler: routes(svc, assets, *names, *home, *logout, log), ReadHeaderTimeout: 10 * time.Second}
 	go func() {
 		<-ctx.Done()
 		shut, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -104,6 +98,17 @@ func run() error {
 		return err
 	}
 	return nil
+}
+
+func routes(svc *firewall.Service, assets fs.FS, names, home, logout string, log *slog.Logger) http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /api/health", func(w http.ResponseWriter, _ *http.Request) {
+		writeJSON(w, map[string]string{"version": version, "home": home, "logout": logout})
+	})
+	mux.HandleFunc("GET /api/names", namesHandler(names, log))
+	mux.Handle("/api/", svc.Handler())
+	mux.Handle("/", http.FileServerFS(assets))
+	return mux
 }
 
 // writeIfChanged writes data atomically unless the file already holds it.

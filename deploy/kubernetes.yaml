@@ -1,0 +1,96 @@
+# Akvokluzo in Kubernetes, with Vector for the firewall's syslog in the same
+# pod: Akvokluzo writes its configuration. ClickHouse is expected to exist;
+# put its address into (1) and the image you built or pulled into (2).
+#   kubectl create namespace akvokluzo
+#   kubectl -n akvokluzo apply -f deploy/kubernetes.yaml
+#
+# Akvokluzo has no login of its own. The Service is reachable inside the
+# cluster only; publish it through an Ingress that asks for a login (e.g.
+# oauth2-proxy or Authelia). The volume holds the firewall's API key.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: akvokluzo
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests: {storage: 1Gi}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: akvokluzo
+  labels: {app: akvokluzo}
+spec:
+  replicas: 1                      # one: its data is a SQLite file
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {app: akvokluzo}
+  template:
+    metadata:
+      labels: {app: akvokluzo}
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        fsGroup: 65532
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: akvokluzo
+          image: akvokluzo:local   # (2)
+          # with flows in the same ClickHouse add -flows=flows
+          args: [-db=/data/akvokluzo.db, -clickhouse=clickhouse:8123, -vector-config=/vector/vector.yaml]   # (1)
+          ports: [{name: http, containerPort: 8091}]
+          readinessProbe:
+            httpGet: {path: /api/health, port: http}
+          livenessProbe:
+            httpGet: {path: /api/health, port: http}
+            periodSeconds: 30
+          resources:
+            requests: {cpu: 50m, memory: 128Mi}
+            limits: {memory: 1Gi}
+          securityContext: &strict
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - {name: data, mountPath: /data}
+            - {name: vector-config, mountPath: /vector}
+        # restarts once or twice at first, until its configuration is there
+        - name: syslog
+          image: docker.io/timberio/vector:0.46.1-alpine
+          args: [--config, /config/vector.yaml, --watch-config]
+          ports:
+            - {name: syslog-udp, containerPort: 5514, protocol: UDP}
+            - {name: syslog-tcp, containerPort: 5514, protocol: TCP}
+          securityContext: *strict
+          volumeMounts:
+            - {name: vector-config, mountPath: /config, readOnly: true}
+            - {name: vector-data, mountPath: /var/lib/vector}
+      volumes:
+        - name: data
+          persistentVolumeClaim: {claimName: akvokluzo}
+        - name: vector-config
+          emptyDir: {}
+        - name: vector-data
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: akvokluzo
+spec:
+  selector: {app: akvokluzo}
+  ports: [{name: http, port: 80, targetPort: http}]
+---
+# The firewall sends its syslog here.
+apiVersion: v1
+kind: Service
+metadata:
+  name: akvokluzo-syslog
+spec:
+  type: LoadBalancer
+  externalTrafficPolicy: Local
+  selector: {app: akvokluzo}
+  ports: [{name: syslog, port: 514, targetPort: syslog-udp, protocol: UDP}]

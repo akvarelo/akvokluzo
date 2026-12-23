@@ -1,0 +1,42 @@
+# Akvokluzo on one Docker host with its own ClickHouse, and Vector for the
+# firewall's syslog.
+#   docker build -t akvokluzo:local -f Containerfile . && docker compose -f deploy/compose.yaml up -d
+# Then open http://localhost:8091 and point the firewall's syslog at this host.
+#
+# Akvokluzo has no login of its own: it is published on localhost only. Put a
+# reverse proxy with a login in front before others may reach it.
+name: akvokluzo
+
+services:
+  akvokluzo:
+    image: akvokluzo:local
+    restart: unless-stopped
+    # with flows in the same ClickHouse add -flows=flows
+    command: [-db=/data/akvokluzo.db, -clickhouse=clickhouse:8123, -vector-config=/vector/vector.yaml]
+    ports: ["127.0.0.1:8091:8091"]
+    volumes: [akvokluzo-data:/data, syslog-config:/vector]
+    depends_on: [clickhouse]
+
+  # config from akvokluzo; restarts until it is there
+  syslog:
+    image: docker.io/timberio/vector:0.46.1-alpine
+    restart: unless-stopped
+    command: [--config, /config/vector.yaml, --watch-config]
+    ports:
+      - 514:5514/udp
+      - 1514:5514/tcp
+    volumes: [syslog-config:/config:ro]
+    depends_on: [akvokluzo]
+
+  clickhouse:
+    image: docker.io/clickhouse/clickhouse-server:26.8
+    restart: unless-stopped
+    environment:
+      CLICKHOUSE_SKIP_USER_SETUP: 1   # no password; reachable on the Compose network only
+    cap_add: [SYS_NICE]
+    volumes: [clickhouse-data:/var/lib/clickhouse]
+
+volumes:
+  akvokluzo-data:
+  syslog-config:
+  clickhouse-data:

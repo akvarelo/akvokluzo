@@ -2,7 +2,10 @@ module github.com/akvarelo/akvokluzo
 
 go 1.27
 
-require modernc.org/sqlite v1.64.0
+require (
+	github.com/akvarelo/webkit v0.1.1
+	modernc.org/sqlite v1.64.0
+)
 
 require (
 	github.com/dustin/go-humanize v1.1.0 // indirect

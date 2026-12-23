@@ -4,10 +4,12 @@ package web
 import (
 	"embed"
 	"io/fs"
+
+	"github.com/akvarelo/webkit"
 )
 
-//go:embed index.html app.js settings.html settings.js nav.js kit.js kit.css page.css
+//go:embed index.html app.js settings.html settings.js nav.js page.css
 var assets embed.FS
 
-// FS returns the embedded frontend.
-func FS() fs.FS { return assets }
+// FS returns the embedded frontend with the shared kit.css and kit.js.
+func FS() fs.FS { return webkit.With(assets) }

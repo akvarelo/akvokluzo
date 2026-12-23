@@ -86,29 +86,19 @@ go run ./cmd/akvokluzo -clickhouse localhost:8123      # http://localhost:8091
 
 ## Running it
 
-One container, one port. Everything it stores is in one SQLite file; keep
-it on a volume.
+One container, one port, one replica: everything it stores is in one SQLite
+file, keep `/data` on a volume. It creates its table `fw_events` in
+ClickHouse itself. Ready to use in [`deploy/`](deploy):
 
-```yaml
-# docker compose, next to a ClickHouse
-services:
-  akvokluzo:
-    image: akvokluzo:local          # nix build .#image, or podman build .
-    command: [-db=/data/akvokluzo.db, -clickhouse=clickhouse:8123, -vector-config=/vector/vector.yaml]
-    ports: ["127.0.0.1:8091:8091"]  # no login of its own, see below
-    volumes: [akvokluzo-data:/data, syslog-config:/vector]
-  syslog:
-    image: docker.io/timberio/vector:0.46.1-alpine
-    command: [--config, /etc/vector/vector.yaml, --watch-config]
-    ports: ["514:5514/udp"]
-    volumes: [syslog-config:/etc/vector:ro]
-volumes:
-  akvokluzo-data:
-  syslog-config:
-```
+| File | Starts |
+| --- | --- |
+| [`compose.yaml`](deploy/compose.yaml) | Akvokluzo, Vector and ClickHouse on one Docker host |
+| [`kubernetes.yaml`](deploy/kubernetes.yaml) | Akvokluzo and Vector in a cluster that has ClickHouse |
 
-In Kubernetes the same: a Deployment with a PersistentVolumeClaim for
-`/data`, Vector with the output of `-print-vector-config` as ConfigMap.
+NetFlow is optional: with a `flows` table in the same ClickHouse
+([Akvarelo](https://github.com/akvarelo/akvarelo#running-it) creates one, or
+Akvorado) add `-flows=flows`. The buttons for all apps and logging out appear
+only with `-home` and `-logout`.
 
 **Security**
 
@@ -162,12 +152,17 @@ nix build .#image                     # container image
 ```
 cmd/akvokluzo/              main, flags, device names
 internal/firewall/          model, simulation, store, ClickHouse, API
+internal/firewall/fwtest/   made-up Meraki API and ClickHouse for tests
 internal/firewall/meraki/   Meraki plugin: API, normalising, syslog patterns, Vector config
 web/                        frontend, embedded into the binary
 ```
 
-`web/kit.css` and `web/kit.js` are copies of the look shared by the three
-projects; the source is `ui/` in the appliance repository.
+The shared look (`kit.css`, `kit.js`) comes from the Go module
+[webkit](https://github.com/akvarelo/webkit) and is embedded too.
+
+`go test ./...` also opens the pages in a headless Chromium when one is in
+`PATH`, against a made-up Meraki API and ClickHouse (`fwtest`); without it
+these tests are skipped.
 
 ## Built on
 

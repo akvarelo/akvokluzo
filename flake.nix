@@ -45,7 +45,7 @@
           pname = "akvokluzo";
           version = "0.1.0";
           src = ./.;
-          vendorHash = "sha256-h49chNxOMzKUKN26Hf51eZjtfu7zIY0PRhI5w8XhDrQ=";
+          vendorHash = "sha256-CuNZeSlF+U0k2jotQqZIkqmkmhlx1oiYli8tmyn+XNQ=";
           subPackages = [ "cmd/akvokluzo" ];
           ldflags = [ "-s" "-w" "-X main.version=0.1.0-${self.shortRev or self.dirtyShortRev or "dev"}" ];
           meta = {
