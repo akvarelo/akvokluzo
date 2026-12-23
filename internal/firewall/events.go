@@ -113,7 +113,7 @@ type PatternHits struct {
 // Patterns groups the log lines of the window by rule text.
 func (c *CH) Patterns(ctx context.Context, from, to time.Time) ([]PatternHits, error) {
 	var out []PatternHits
-	err := c.do(ctx, `SELECT direction, action, pattern, count() AS n, uniq(src, dst, protocol, dport) AS conns, toUnixTimestamp(max(timestamp)) AS last,
+	err := c.do(ctx, `SELECT direction, action, pattern, count() AS n, uniq(fw_events.src, fw_events.dst, fw_events.protocol, fw_events.dport) AS conns, toUnixTimestamp(max(timestamp)) AS last,
   any(src) AS src, any(dst) AS dst, any(protocol) AS proto, any(sport) AS sport, any(dport) AS dport
 FROM fw_events
 WHERE timestamp >= toDateTime({from:UInt32}) AND timestamp < toDateTime({to:UInt32})
