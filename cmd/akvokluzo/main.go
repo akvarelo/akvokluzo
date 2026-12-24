@@ -107,7 +107,11 @@ func routes(svc *firewall.Service, assets fs.FS, names, home, logout string, log
 	})
 	mux.HandleFunc("GET /api/names", namesHandler(names, log))
 	mux.Handle("/api/", svc.Handler())
-	mux.Handle("/", http.FileServerFS(assets))
+	files := http.FileServerFS(assets)
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-cache") // a new version shows on the next load
+		files.ServeHTTP(w, r)
+	})
 	return mux
 }
 
