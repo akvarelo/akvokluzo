@@ -170,6 +170,10 @@ The shared look (`kit.css`, `kit.js`) comes from the Go module
 `PATH`, against a made-up Meraki API and ClickHouse (`fwtest`); without it
 these tests are skipped.
 
+GitHub runs these tests and `govulncheck` on every push. A tag `v1.2.3` also
+builds the container image and publishes it as
+`ghcr.io/akvarelo/akvokluzo:1.2.3` (linux/amd64).
+
 ## Built on
 
 | Project | Role | Licence |
